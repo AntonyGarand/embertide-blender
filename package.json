@@ -1,6 +1,6 @@
 {
     "name": "osrs-blender",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "private": true,
     "description": "Blender add-on for Old School RuneScape: recordings, models and scenarios",
     "license": "BSD-2-Clause",

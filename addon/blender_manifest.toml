@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "embertide_blender"
-version = "0.2.0"
+version = "0.2.1"
 name = "OSRS Blender"
 tagline = "Old School RuneScape recordings, models and scenarios"
 maintainer = "Antony Garand"
