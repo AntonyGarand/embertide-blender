@@ -1,0 +1,12 @@
+node_modules/
+__pycache__/
+
+# The exporter is bundled into the add-on by `npm run build`.
+/addon/exporter.mjs
+/dist/
+
+# Recordings, scenes and renders: big, and made of the game's own models and textures.
+/out/
+*.e4d
+*.blend
+*.blend1

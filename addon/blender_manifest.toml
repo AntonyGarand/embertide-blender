@@ -1,0 +1,15 @@
+schema_version = "1.0.0"
+
+id = "embertide_blender"
+version = "0.1.0"
+name = "Embertide Recording Import"
+tagline = "Import 3D Replay Recorder recordings of Old School RuneScape"
+maintainer = "Antony Garand"
+type = "add-on"
+website = "https://github.com/AntonyGarand/embertide-blender"
+tags = ["Import-Export", "Animation"]
+blender_version_min = "5.0.0"
+license = ["SPDX:BSD-2-Clause"]
+
+[permissions]
+files = "Read recordings and the game's cache"

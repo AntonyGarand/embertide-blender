@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+
+import type { SeqTiming } from "../exporter/src/SeqTiming";
+import { StripTrack } from "../exporter/src/StripTrack";
+
+function timingOf(starts: number[], length: number, loopStart = 0): SeqTiming {
+    return {
+        starts,
+        length,
+        loopStart,
+        frameCount: starts.length,
+        frameAt: (tick) => Math.max(0, starts.findLastIndex((start) => start <= tick)),
+    };
+}
+
+/** What Blender shows: repeats a strip that is longer than its animation. */
+function playBack(track: StripTrack, timing: SeqTiming): number[] {
+    return track.strips.flatMap(([, , start, end, offset]) =>
+        Array.from({ length: end - start }, (_, i) =>
+            timing.frameAt(offset === 0 ? i % timing.length : offset + i),
+        ),
+    );
+}
+
+function record(frames: number[], timing: SeqTiming): StripTrack {
+    const track = new StripTrack();
+    frames.forEach((frame, tick) => track.show(tick, 0, 7, frame, timing));
+    return track;
+}
+
+describe("StripTrack", () => {
+    const timing = timingOf([0, 2, 5], 6);
+
+    it.each([
+        ["whole passes", [0, 0, 1, 1, 1, 2, 0, 0, 1, 1, 1, 2, 0, 0]],
+        ["a first frame that is held a tick longer", [0, 0, 0, 1, 1, 1, 2, 0, 0, 1]],
+        ["a start halfway", [1, 1, 1, 2, 0, 0, 1]],
+        ["an animation that starts again", [0, 0, 1, 0, 0, 0, 1, 1]],
+        ["frames that are skipped or held", [0, 2, 2, 2, 1, 1, 1, 1, 1]],
+    ])("plays back %s", (_, frames) => {
+        expect(playBack(record(frames, timing), timing)).toEqual(frames);
+    });
+
+    it("plays back an animation that loops to its middle", () => {
+        const loops = timingOf([0, 2, 4], 6, 2);
+        const frames = [0, 0, 1, 1, 2, 2, 1, 1, 2, 2, 1, 1];
+        expect(playBack(record(frames, loops), loops)).toEqual(frames);
+    });
+
+    it("uses one strip for as long as an animation repeats", () => {
+        const pass = [0, 0, 1, 1, 1, 2];
+        const track = record([0, ...pass, ...pass, ...pass, ...pass], timing);
+        expect(track.strips.length).toBeLessThanOrEqual(2);
+    });
+
+    it("starts a new strip for another animation, another rig, and after a gap", () => {
+        const track = new StripTrack();
+        track.show(0, 0, -1, 0);
+        track.show(1, 0, -1, 0);
+        track.show(2, 1, -1, 0);
+        track.show(9, 1, -1, 0);
+        track.show(10, 1, 7, 0, timing);
+        expect(track.strips.map(([rig, seqId, start, end]) => [rig, seqId, start, end])).toEqual([
+            [0, -1, 0, 2],
+            [1, -1, 2, 3],
+            [1, -1, 9, 10],
+            [1, 7, 10, 11],
+        ]);
+    });
+});
