@@ -4,13 +4,13 @@ import bpy
 import numpy as np
 
 from .materials import ALBEDO, FADE_GROUP, SHADED, UV_MAP, Materials
-from .scene_data import SceneData
+from .scene_data import LibraryData
 
 
 class Meshes:
     """Makes each mesh when it is first used."""
 
-    def __init__(self, data: SceneData, materials: Materials):
+    def __init__(self, data: LibraryData, materials: Materials):
         self._data = data
         self._materials = materials
         self._fades = {rig["mesh"]: rig["fades"] for rig in data.rigs}

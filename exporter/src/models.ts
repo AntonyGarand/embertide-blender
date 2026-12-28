@@ -44,6 +44,14 @@ export function npcSource(cache: GameCache, npcId: number): RigSource | undefine
     };
 }
 
+export function itemSource(cache: GameCache, itemId: number): RigSource {
+    return {
+        key: `item:${itemId}`,
+        name: named(cache.objTypes.load(itemId).name, "Item", itemId),
+        build: () => cache.objModels.getModel(itemId, 1),
+    };
+}
+
 export function playerSource(
     cache: GameCache,
     appearance: AppearanceChange,
@@ -166,5 +174,8 @@ export function locName(cache: GameCache, locId: number): string {
 }
 
 export function named(name: string | undefined, fallback: string, id: number): string {
-    return `${name && name !== "null" ? name : fallback} (${id})`;
+    return `${isNamed(name) ? name : fallback} (${id})`;
 }
+
+/** What players can't see the name of is often called "null". */
+export const isNamed = (name: string | undefined): name is string => !!name && name !== "null";

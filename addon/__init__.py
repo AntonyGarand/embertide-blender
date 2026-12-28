@@ -1,4 +1,7 @@
-"""Imports recordings made by the 3D Replay Recorder (Embertide) RuneLite plugin."""
+"""
+Imports recordings made by the 3D Replay Recorder (Embertide) RuneLite plugin, and models,
+sounds and more from the files of Old School RuneScape.
+"""
 
 import tempfile
 from concurrent.futures import wait
@@ -8,29 +11,11 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import area_list, exporter
+from . import animation_list, area_list, catalog_panel, exporter
 from .build_scene import build_scenes
+from .preferences import EmbertidePreferences, get_preferences
 from .scene_data import SceneData
-
-
-class EmbertidePreferences(bpy.types.AddonPreferences):
-    bl_idname = __package__
-
-    cache_directory: StringProperty(
-        name="Game Cache",
-        description="Folder with the game's main_file_cache files. RuneLite keeps it up to date",
-        subtype="DIR_PATH",
-        default=str(exporter.DEFAULT_CACHE),
-    )
-    node_path: StringProperty(
-        name="Node.js",
-        description="Node.js program, version 20 or newer. Leave empty to look for it",
-        subtype="FILE_PATH",
-    )
-
-    def draw(self, context):
-        self.layout.prop(self, "cache_directory")
-        self.layout.prop(self, "node_path")
+from .soundtrack import SoundOptions
 
 
 class IMPORT_SCENE_OT_embertide(bpy.types.Operator, ImportHelper):
@@ -69,6 +54,17 @@ class IMPORT_SCENE_OT_embertide(bpy.types.Operator, ImportHelper):
         default=False,
     )
     sun_strength: FloatProperty(name="Sun Strength", default=3.2, min=0)
+    sound_effects: BoolProperty(
+        name="Sound Effects",
+        description="Add the sounds that were recorded to the sequencer",
+        default=True,
+    )
+    music: BoolProperty(
+        name="Music",
+        description="Add the music of the places the player was in to the sequencer. "
+        "Recordings don't have it, so it can be another track than what was heard",
+        default=True,
+    )
 
     def invoke(self, context, event):
         if self.properties.is_property_set("filepath"):
@@ -93,6 +89,8 @@ class IMPORT_SCENE_OT_embertide(bpy.types.Operator, ImportHelper):
         self._draw_areas(layout.column(), get_preferences(context).node_path)
         layout.prop(self, "game_shading")
         layout.prop(self, "sun_strength")
+        layout.prop(self, "sound_effects")
+        layout.prop(self, "music")
 
     def _draw_areas(self, layout, node: str) -> None:
         areas = area_list.request(self.filepath, node)
@@ -111,9 +109,9 @@ class IMPORT_SCENE_OT_embertide(bpy.types.Operator, ImportHelper):
         try:
             with tempfile.TemporaryDirectory(prefix="embertide-") as directory:
                 output = Path(directory) / "scene"
-                exporter.run(
+                exporter.export_recording(
                     recording=Path(self.filepath),
-                    cache=Path(bpy.path.abspath(preferences.cache_directory)),
+                    cache=preferences.cache_path,
                     output=output,
                     node=preferences.node_path,
                     area=self.area,
@@ -125,6 +123,7 @@ class IMPORT_SCENE_OT_embertide(bpy.types.Operator, ImportHelper):
                     data,
                     game_shading=self.game_shading,
                     sun_strength=self.sun_strength,
+                    sound_options=SoundOptions(self.sound_effects, self.music),
                     progress=lambda done: window.progress_update(0.3 + 0.7 * done),
                 )
         except exporter.ExportError as error:
@@ -153,10 +152,6 @@ class IO_FH_embertide(bpy.types.FileHandler):
         return context.area and context.area.type == "VIEW_3D"
 
 
-def get_preferences(context) -> EmbertidePreferences:
-    return context.preferences.addons[__package__].preferences
-
-
 def draw_menu_item(self, context):
     self.layout.operator(IMPORT_SCENE_OT_embertide.bl_idname, text="Embertide Recording (.e4d)")
 
@@ -168,9 +163,13 @@ def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.TOPBAR_MT_file_import.append(draw_menu_item)
+    animation_list.register()
+    catalog_panel.register()
 
 
 def unregister():
+    catalog_panel.unregister()
+    animation_list.unregister()
     bpy.types.TOPBAR_MT_file_import.remove(draw_menu_item)
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

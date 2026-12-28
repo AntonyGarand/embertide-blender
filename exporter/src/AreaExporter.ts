@@ -7,6 +7,7 @@ import { MoverData, MoverStore } from "./Mover";
 import { OverlayData, OverlayTrack } from "./OverlayTrack";
 import { Overheads } from "./Overheads";
 import { SceneryExporter } from "./SceneryExporter";
+import { SoundtrackData, SoundtrackExporter } from "./SoundtrackExporter";
 import { StillObjectData, StillObjects } from "./StillObjects";
 import type { Area } from "./areas";
 import type { AreaContext, ExportContext } from "./context";
@@ -30,6 +31,7 @@ export interface AreaData {
     viewHeight: number;
     /** Pictures at the top of the screen. */
     screenOverlays: OverlayData[];
+    soundtrack: SoundtrackData;
     events: { tick: number; text: string }[];
 }
 
@@ -39,6 +41,7 @@ export class AreaExporter {
     private readonly overheads: Overheads;
     private readonly graphics: GraphicExporter;
     private readonly actors: ActorExporter;
+    private readonly soundtrack: SoundtrackExporter;
     private readonly screenOverlays = new OverlayTrack();
     private readonly camera: number[] = [];
 
@@ -53,6 +56,7 @@ export class AreaExporter {
         this.overheads = new Overheads(shared.cache, shared.recording, shared.pictures);
         this.graphics = new GraphicExporter(context);
         this.actors = new ActorExporter(context, this.graphics, this.overheads);
+        this.soundtrack = new SoundtrackExporter(context);
     }
 
     export(name: string): AreaData {
@@ -76,6 +80,7 @@ export class AreaExporter {
             sky: recording.skyColor.at(start) ?? recording.skyColor.values[0] ?? 0,
             viewHeight: recording.cameraAt(start)?.viewportHeight || DEFAULT_VIEW_HEIGHT,
             screenOverlays: this.screenOverlays.overlays,
+            soundtrack: this.soundtrack.write(),
             events: recording.events
                 .filter(({ t }) => t >= start && t < end)
                 .map(({ t, text }) => ({ tick: Math.round(t * TICKS_PER_SECOND), text })),
@@ -89,6 +94,7 @@ export class AreaExporter {
         this.addGroundItems(tick, frame);
         this.overheads.addBossBar(this.screenOverlays, tick, frame.time);
         this.addCamera(tick, frame.time);
+        this.soundtrack.addTick(tick, frame);
     }
 
     private addGroundItems(tick: number, { groundItems }: ReplayFrame): void {

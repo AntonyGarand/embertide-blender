@@ -520,6 +520,13 @@ export interface ReplayEvent extends Timed {
     totalValue?: number;
 }
 
+/** A sound the client played. */
+export interface SoundPlay extends Timed {
+    soundId: number;
+    /** Tile it came from and how many tiles away it can be heard; undefined for one heard everywhere. */
+    from?: { x: number; y: number; range: number };
+}
+
 export interface ReplayScene {
     index: number;
     start: number;
@@ -554,6 +561,7 @@ export class Recording {
     readonly bossHp = new Timeline<BossHp>();
 
     readonly events: ReplayEvent[] = [];
+    readonly sounds: SoundPlay[] = [];
     readonly skyColor = new Timeline<number>();
     readonly vitals = new Timeline<Vitals>();
     readonly skills = new Map<string, Timeline<SkillState>>();

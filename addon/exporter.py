@@ -1,4 +1,4 @@
-"""Runs the exporter, which reads the recording and the game's own files."""
+"""Runs the exporter, which reads recordings and the game's own files."""
 
 import json
 import os
@@ -39,24 +39,41 @@ def find_node(chosen: str) -> str:
     return found
 
 
-def run(recording: Path, cache: Path, output: Path, node: str = "", area: int = 0) -> None:
-    """Writes output.json and output.bin."""
-    options = ["--cache", str(cache), "--output", str(output)]
-    if area:
-        options += ["--area", str(area)]
-    _call(node, recording, *options)
+def export_recording(
+    recording: Path, cache: Path, output: Path, node: str = "", area: int = 0
+) -> None:
+    """Writes what SceneData loads."""
+    options = ["--area", str(area)] if area else []
+    _call(node, "recording", recording, *_locations(cache, output), *options)
+
+
+def export_asset(
+    kind: str, number: int, animations: list[int], cache: Path, output: Path, node: str = ""
+) -> None:
+    """Writes what AssetData loads: one thing from the catalogue."""
+    options = ["--animations", ",".join(map(str, animations))] if animations else []
+    _call(node, "asset", kind, number, *_locations(cache, output), *options)
+
+
+def write_catalog(cache: Path, output: Path, node: str = "") -> None:
+    """Writes a list of everything that can be imported. Takes some seconds."""
+    _call(node, "catalog", *_locations(cache, output))
 
 
 def list_areas(recording: Path, node: str = "") -> list[dict]:
     """When each area is, and who was fought there. Quick, as it skips the game's files."""
-    return json.loads(_call(node, recording, "--list"))
+    return json.loads(_call(node, "areas", recording))
 
 
-def _call(node: str, recording: Path, *options: str) -> str:
+def _locations(cache: Path, output: Path) -> list:
+    return ["--cache", cache, "--output", output]
+
+
+def _call(node: str, *arguments) -> str:
     """What the exporter prints."""
     if not SCRIPT.is_file():
         raise ExportError("The add-on is incomplete: exporter.mjs is missing. Run npm run build")
-    command = [find_node(node), str(SCRIPT), str(recording), *options]
+    command = [find_node(node), str(SCRIPT), *map(str, arguments)]
     # Keeps a console window from popping up on Windows.
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     try:
@@ -69,12 +86,12 @@ def _call(node: str, recording: Path, *options: str) -> str:
             creationflags=flags,
         )
     except subprocess.TimeoutExpired:
-        raise ExportError("Reading the recording took too long") from None
+        raise ExportError("Reading the files took too long") from None
     except OSError as error:
         raise ExportError(f"Node.js couldn't be started: {error}") from None
     if result.returncode != 0:
         lines = result.stderr.strip().splitlines()
-        raise ExportError(lines[-1] if lines else "Reading the recording failed")
+        raise ExportError(lines[-1] if lines else "Reading the files failed")
     if result.stderr:
         # Models it had to skip.
         print(result.stderr)

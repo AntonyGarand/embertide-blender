@@ -8,8 +8,11 @@ import numpy as np
 from .keyframes import add_slot, add_stepped_curve, new_action
 from .materials import FADES_PER_PROPERTY, fade_property
 from .meshes import Meshes
-from .scene_data import SceneData
+from .scene_data import LibraryData
 
+# Of an action: what moves the armature, and what fades the model it is of.
+BONES_SLOT = "Bones"
+FADES_SLOT = "Fading"
 # In place of an animation: the model as it was made.
 STILL = -1
 BONE_LENGTH = 0.12
@@ -70,7 +73,7 @@ class Rig:
                 group.add(vertices[weights == weight].tolist(), float(weight), "REPLACE")
 
 
-def create_rigs(context, data: SceneData, meshes: Meshes) -> list[Rig]:
+def create_rigs(context, data: LibraryData, meshes: Meshes) -> list[Rig]:
     """
     Bones can only be made in edit mode, and going there updates the whole scene.
     That takes a while with a map in it, so this happens in an empty one.
@@ -86,7 +89,7 @@ def create_rigs(context, data: SceneData, meshes: Meshes) -> list[Rig]:
         bpy.data.scenes.remove(workshop)
 
 
-def _create_rig(context, workshop, data: SceneData, meshes: Meshes, source: dict) -> Rig:
+def _create_rig(context, workshop, data: LibraryData, meshes: Meshes, source: dict) -> Rig:
     bones = source["bones"]
     names = [f"Group {bone['id']}" for bone in bones]
     return Rig(
@@ -135,7 +138,7 @@ def _create_armature(context, workshop, name: str, names: list[str], bones: list
     return armature
 
 
-def _create_actions(data: SceneData, source: dict, names: list[str]) -> dict[int, RigAction]:
+def _create_actions(data: LibraryData, source: dict, names: list[str]) -> dict[int, RigAction]:
     channels = _get_channels(data, source, names)
     fades = [data.array(fade["amounts"]) for fade in source["fades"]]
     actions = {}
@@ -143,12 +146,14 @@ def _create_actions(data: SceneData, source: dict, names: list[str]) -> dict[int
         seq_id, length = item["seqId"], item["length"]
         starts = np.array(item["starts"], "f4")
         rows = slice(item["firstPose"], item["firstPose"] + len(starts))
-        action, bones_slot, curves = new_action(f"{source['name']} {item['name'].lower()}")
+        action, bones_slot, curves = new_action(
+            f"{source['name']} {item['name'].lower()}", slot_name=BONES_SLOT
+        )
         for path, index, values in channels:
             add_stepped_curve(curves, path, index, starts, values[rows])
         fades_slot = None
         if fades:
-            fades_slot, curves = add_slot(action, "OBJECT", "Fading")
+            fades_slot, curves = add_slot(action, "OBJECT", FADES_SLOT)
             for i, amounts in enumerate(fades):
                 path = f'["{fade_property(i)}"]'
                 add_stepped_curve(curves, path, i % FADES_PER_PROPERTY, starts, amounts[rows])
@@ -160,7 +165,7 @@ def _create_actions(data: SceneData, source: dict, names: list[str]) -> dict[int
     return actions
 
 
-def _get_channels(data: SceneData, source: dict, names: list[str]) -> list[tuple]:
+def _get_channels(data: LibraryData, source: dict, names: list[str]) -> list[tuple]:
     """
     What the animations change: data path, index and the value in every pose. All of them
     key the same channels, so that none is left as another animation put it.

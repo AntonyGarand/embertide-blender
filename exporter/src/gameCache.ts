@@ -1,9 +1,6 @@
-import fs from "fs";
 import path from "path";
 
-import { CacheFiles } from "../vendor/rs/cache/CacheFiles";
 import type { CacheInfo } from "../vendor/rs/cache/CacheInfo";
-import { CacheSystem } from "../vendor/rs/cache/CacheSystem";
 import { IndexType } from "../vendor/rs/cache/IndexType";
 import { getCacheLoaderFactory } from "../vendor/rs/cache/loader/CacheLoaderFactory";
 import { LocModelLoader } from "../vendor/rs/config/loctype/LocModelLoader";
@@ -12,37 +9,25 @@ import { ObjModelLoader } from "../vendor/rs/config/objtype/ObjModelLoader";
 import { VarManager } from "../vendor/rs/config/vartype/VarManager";
 import { PlayerModelLoader } from "../vendor/rs/player/PlayerModelLoader";
 import { SceneBuilder } from "../vendor/rs/scene/SceneBuilder";
+import { FileStore } from "./FileStore";
+import { GameData } from "./GameData";
+import { MusicLibrary } from "./audio/MusicLibrary";
+import { MusicSynth } from "./audio/MusicSynth";
+import { Scores } from "./audio/Scores";
+import { SoundLoader } from "./audio/SoundLoader";
 import { readHealthBars, readHitsplats } from "./overheadTypes";
 import { FontStore, SpriteStore } from "./sprites";
 
-const FILE_PREFIX = "main_file_cache.";
-/** An index entry; the client leaves shorter files for indices it doesn't use. */
-const MIN_FILE_BYTES = 6;
-
 export type GameCache = ReturnType<typeof openGameCache>;
+
+/** The newest revision of the game that the readers were made for. */
+const LATEST_REVISION = 243;
 
 /**
  * Opens the files the game client keeps on disk. They don't say which revision
- * of the game they are, so that has to come from the recording.
+ * of the game they are, so that has to come from the recording if there is one.
  */
-export function openGameCache(directory: string, revision: number) {
-    const files = new Map<string, ArrayBuffer>();
-    const names = fs.existsSync(directory) ? fs.readdirSync(directory) : [];
-    for (const name of names) {
-        if (!name.startsWith(FILE_PREFIX)) {
-            continue;
-        }
-        const data = fs.readFileSync(path.join(directory, name));
-        if (data.byteLength >= MIN_FILE_BYTES) {
-            const copy = new ArrayBuffer(data.byteLength);
-            new Uint8Array(copy).set(data);
-            files.set(name, copy);
-        }
-    }
-    if (!files.has(FILE_PREFIX + "dat2")) {
-        throw new Error(`No game cache in ${directory}: ${FILE_PREFIX}dat2 is missing`);
-    }
-
+export function openGameCache(directory: string, revision = LATEST_REVISION) {
     const info: CacheInfo = {
         name: path.basename(directory),
         game: "oldschool",
@@ -51,7 +36,8 @@ export function openGameCache(directory: string, revision: number) {
         timestamp: "",
         size: 0,
     };
-    const system = CacheSystem.fromFiles("dat2", new CacheFiles(files));
+    const store = new FileStore(directory);
+    const { system } = store;
     const factory = getCacheLoaderFactory(info, system);
 
     const locTypes = factory.getLocTypeLoader();
@@ -66,7 +52,20 @@ export function openGameCache(directory: string, revision: number) {
     const vars = new VarManager(factory.getVarBitTypeLoader());
 
     const configs = system.getIndex(IndexType.DAT2.configs);
-    const sprites = new SpriteStore(system.getIndex(IndexType.DAT2.sprites));
+    const indexOf = (name: keyof typeof IndexType.DAT2) => system.getIndex(IndexType.DAT2[name]);
+    const files = {
+        store,
+        interfaces: indexOf("interfaces"),
+        scripts: indexOf("clientScript"),
+        sprites: indexOf("sprites"),
+        soundEffects: indexOf("soundEffects"),
+        musicTracks: indexOf("musicTracks"),
+        musicJingles: indexOf("musicJingles"),
+    };
+    const data = new GameData(configs);
+    const sprites = new SpriteStore(files.sprites);
+    const sounds = new SoundLoader(files.soundEffects, indexOf("musicSamples"));
+    const synth = new MusicSynth(indexOf("musicPatches"), sounds);
 
     const locModels = new LocModelLoader(
         locTypes,
@@ -77,17 +76,24 @@ export function openGameCache(directory: string, revision: number) {
         skeletalSeqs,
     );
     return {
+        /** To read what there is no loader for. */
+        files,
+        data,
         locTypes,
         npcTypes,
         objTypes,
         seqTypes,
         spotAnimTypes,
+        models,
         textures,
         seqFrames,
         skeletalSeqs,
         vars,
         sprites,
-        fonts: new FontStore(system.getIndex(IndexType.DAT2.fonts), sprites),
+        fonts: new FontStore(indexOf("fonts"), sprites),
+        sounds,
+        music: new MusicLibrary(files.musicTracks, synth, data),
+        jingles: new Scores(files.musicJingles, synth),
         hitsplats: readHitsplats(configs),
         healthBars: readHealthBars(configs),
         locModels,

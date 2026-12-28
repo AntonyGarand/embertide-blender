@@ -143,12 +143,10 @@ class MeshBuilder {
     }
 
     private addColors(source: MeshSource, face: number): void {
-        const { faceColors, faceColors1, faceColors2, faceColors3 } = source;
+        const { faceColors } = source;
         const isTextured = textureOf(source, face) !== NO_TEXTURE;
         const alpha = alphaOf(source, face);
-        const isFlat = faceColors3[face] === FLAT_SHADED;
-        for (const colors of [faceColors1, faceColors2, faceColors3]) {
-            const light = (isFlat ? faceColors1 : colors)[face];
+        for (const light of lightsOf(source, face)) {
             const color = this.options.smoothColors ? light : faceColors[face];
             const albedo: Rgb = isTextured ? WHITE : paletteColor(color);
             const shaded: Rgb = isTextured ? textureLight(light) : paletteColor(light);
@@ -181,17 +179,26 @@ export function heightOf({ verticesY, verticesCount }: MeshSource): number {
     return (Math.max(...heights) - Math.min(...heights)) / UNITS_PER_TILE;
 }
 
-const cornersOf = ({ indices1, indices2, indices3 }: MeshSource, face: number) => [
+export const cornersOf = ({ indices1, indices2, indices3 }: MeshSource, face: number) => [
     indices1[face],
     indices2[face],
     indices3[face],
 ];
 
-const textureOf = ({ faceTextures }: MeshSource, face: number) =>
+export const textureOf = ({ faceTextures }: MeshSource, face: number) =>
     faceTextures?.[face] ?? NO_TEXTURE;
 
+/** Lit colours of the corners. What else the game keeps in these numbers is left out. */
+export function lightsOf(source: MeshSource, face: number): number[] {
+    const { faceColors1, faceColors2, faceColors3 } = source;
+    const isFlat = faceColors3[face] === FLAT_SHADED;
+    return [faceColors1, faceColors2, faceColors3].map(
+        (colors) => (isFlat ? faceColors1 : colors)[face] & 0xffff,
+    );
+}
+
 /** 0 to 255; textured faces are never see-through. */
-function alphaOf(source: MeshSource, face: number): number {
+export function alphaOf(source: MeshSource, face: number): number {
     const { faceAlphas } = source;
     return faceAlphas && textureOf(source, face) === NO_TEXTURE
         ? 255 - (faceAlphas[face] & 0xff)

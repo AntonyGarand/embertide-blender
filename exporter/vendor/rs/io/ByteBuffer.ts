@@ -71,6 +71,18 @@ export class ByteBuffer {
     }
 
     readVarInt(): number {
+        let value = 0;
+        while (true) {
+            const b = this.readUnsignedByte();
+            if (b & 0x80) {
+                value = (value | (b & 0x7f)) << 7;
+            } else {
+                return value | b;
+            }
+        }
+    }
+
+    readVarInt2(): number {
         let result = 0;
         let shift = 0;
         let b: number;

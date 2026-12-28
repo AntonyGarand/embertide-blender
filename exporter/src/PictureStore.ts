@@ -1,10 +1,25 @@
 import type { ArrayRef, BinaryWriter } from "./BinaryWriter";
 import type { Font, Sprite } from "./sprites";
 
-const ATLAS_WIDTH = 512;
+/** The widest sprite of the game is 717 pixels. */
+const ATLAS_WIDTH = 1024;
 /** Keeps neighbours in the atlas from showing at the edges. */
 const GAP = 1;
 const WHITE = 0xffffff;
+
+/** A white one, to stretch and colour. */
+export const PIXEL: Sprite = {
+    width: 1,
+    height: 1,
+    left: 0,
+    top: 0,
+    pixelWidth: 1,
+    pixelHeight: 1,
+    pixels: Uint8Array.of(255, 255, 255, 255),
+};
+
+/** From left and top to right and bottom, in pixels. */
+export type Rectangle = readonly [left: number, top: number, right: number, bottom: number];
 
 /** A sprite somewhere in a picture; x goes right and y down. */
 export interface Part {
@@ -15,16 +30,18 @@ export interface Part {
     layer: number;
     /** Colour it is multiplied with. */
     color?: number;
-    /** Shows only this many pixels from the left. */
-    cutWidth?: number;
+    /** From 0, clear, to 255. */
+    opacity?: number;
+    /** What is outside of this doesn't show. */
+    clip?: Rectangle;
     /** Stretches every pixel to this size. */
-    stretch?: [x: number, y: number];
+    stretch?: readonly [x: number, y: number];
 }
 
 export interface PictureData {
     /** Per part: left, top, right and bottom in pixels (y up), the same in the atlas, layer. */
     parts: ArrayRef;
-    /** RGB per part. */
+    /** RGBA per part. */
     colors: ArrayRef;
 }
 
@@ -48,9 +65,7 @@ export class PictureStore {
     get(key: string, create: () => Part[]): number {
         let id = this.ids.get(key);
         if (id === undefined) {
-            const parts = create().filter(
-                ({ sprite }) => sprite.pixelWidth * sprite.pixelHeight > 0,
-            );
+            const parts = create().filter(isVisible);
             id = parts.length > 0 ? this.pictures.push(this.write(parts)) - 1 : -1;
             this.ids.set(key, id);
         }
@@ -58,17 +73,22 @@ export class PictureStore {
     }
 
     private write(parts: Part[]): PictureData {
-        const numbers = parts.flatMap(({ sprite, x, y, layer, cutWidth, stretch = [1, 1] }) => {
+        const numbers = parts.flatMap((part) => {
+            const { sprite, stretch = NO_STRETCH, layer } = part;
             const [u, v] = this.place(sprite);
-            const width = Math.min(sprite.pixelWidth, (cutWidth ?? Infinity) - sprite.left);
-            const [left, top] = [x + sprite.left, y + sprite.top];
+            const [left, top, right, bottom] = shownPart(part);
+            const atlasX = (x: number) => u + (x - part.x) / stretch[0] - sprite.left;
+            const atlasY = (y: number) => v + (y - part.y) / stretch[1] - sprite.top;
             return [
-                ...[left, -top, left + width * stretch[0], -top - sprite.pixelHeight * stretch[1]],
-                ...[u, v, u + width, v + sprite.pixelHeight],
+                ...[left, -top, right, -bottom],
+                ...[atlasX(left), atlasY(top), atlasX(right), atlasY(bottom)],
                 layer,
             ];
         });
-        const colors = parts.flatMap(({ color = WHITE }) => [color >> 16, color >> 8, color]);
+        const colors = parts.flatMap(({ color = WHITE, opacity = 255 }) => [
+            ...[color >> 16, color >> 8, color],
+            opacity,
+        ]);
         return { parts: this.out.floats(numbers), colors: this.out.bytes(colors) };
     }
 
@@ -105,6 +125,35 @@ export class PictureStore {
         return { width: ATLAS_WIDTH, height, pixels: this.out.bytes(pixels) };
     }
 }
+
+const NO_STRETCH = [1, 1] as const;
+
+/** Where the pixels of a part are, as far as they show. */
+export function shownPart({ sprite, x, y, clip, stretch = NO_STRETCH }: Part): Rectangle {
+    const left = x + sprite.left * stretch[0];
+    const top = y + sprite.top * stretch[1];
+    const right = left + sprite.pixelWidth * stretch[0];
+    const bottom = top + sprite.pixelHeight * stretch[1];
+    return clip ? intersect([left, top, right, bottom], clip) : [left, top, right, bottom];
+}
+
+export function movePart(part: Part, right: number, down: number): Part {
+    const { x, y, clip } = part;
+    return {
+        ...part,
+        x: x + right,
+        y: y + down,
+        clip: clip && [clip[0] + right, clip[1] + down, clip[2] + right, clip[3] + down],
+    };
+}
+
+export function intersect(a: Rectangle, b: Rectangle): Rectangle {
+    return [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
+}
+
+export const isEmpty = ([left, top, right, bottom]: Rectangle) => left >= right || top >= bottom;
+
+const isVisible = (part: Part) => part.opacity !== 0 && !isEmpty(shownPart(part));
 
 /** Text around the middle of `x`, with the bottom of its letters at `y`, and its shadow. */
 export function textParts(

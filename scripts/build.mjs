@@ -34,6 +34,8 @@ for (const name of fs.readdirSync(ADDON)) {
 }
 zip.addLocalFile("LICENSE");
 zip.addLocalFile("exporter/vendor/LICENSE", undefined, "LICENSE-rs-map-viewer");
+zip.addLocalFile("exporter/vendor/LICENSE-xrsps");
+zip.addLocalFile("exporter/data/README.md", undefined, "LICENSE-data.md");
 fs.mkdirSync("dist", { recursive: true });
 const target = `dist/embertide_blender-${version}.zip`;
 zip.writeZip(target);

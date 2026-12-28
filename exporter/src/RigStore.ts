@@ -168,7 +168,9 @@ export class RigStore {
             return { seqId: id, name: nameOf(timing), starts, length, firstPose };
         });
 
-        const weights = [...boneWeights(model, skeletal)];
+        // What only stands still has no use for bones.
+        const isPosed = timings.some((timing) => timing !== undefined);
+        const weights = isPosed ? [...boneWeights(model, skeletal)] : [];
         const transforms = poses.map(({ bones }) =>
             weights.map(([id]) => toBlenderAxes(bones[id] ?? identity())),
         );

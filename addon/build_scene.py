@@ -12,6 +12,8 @@ from .movers import Movers
 from .overlays import Overlays
 from .rigs import Rig, create_rigs
 from .scene_data import SceneData
+from .sounds import Sounds
+from .soundtrack import SoundOptions, add_soundtrack
 
 # How far along it is once the rigs are there.
 RIGS_DONE = 0.4
@@ -25,6 +27,8 @@ class Shared:
     meshes: Meshes
     rigs: list[Rig]
     overlays: Overlays
+    sounds: Sounds
+    sound_options: SoundOptions
     sun_strength: float
 
 
@@ -33,12 +37,21 @@ def build_scenes(
     data: SceneData,
     game_shading: bool = False,
     sun_strength: float = 3.2,
+    sound_options: SoundOptions | None = None,
     progress=lambda done: None,
 ) -> list[bpy.types.Scene]:
     """Leaves what is open as it is, and shows the first new scene."""
     meshes = Meshes(data, Materials(data, game_shading))
     rigs = create_rigs(context, data, meshes)
-    shared = Shared(data, meshes, rigs, Overlays(data), sun_strength)
+    shared = Shared(
+        data,
+        meshes,
+        rigs,
+        Overlays(data),
+        Sounds(data),
+        sound_options or SoundOptions(),
+        sun_strength,
+    )
     progress(RIGS_DONE)
     scenes = []
     for number, area in enumerate(data.areas, start=1):
@@ -76,5 +89,8 @@ def _build_area(shared: Shared, area: dict, number: int) -> bpy.types.Scene:
     recorded = area["camera"] and view.add_recorded_camera(scene, data.array(area["camera"], -1, 7))
     follow = player and view.add_follow_camera(scene, player)
     scene.scene.camera = recorded or follow
+    add_soundtrack(
+        scene.scene, area["soundtrack"], shared.sounds, scene.frame, shared.sound_options
+    )
     scene.finish()
     return scene.scene

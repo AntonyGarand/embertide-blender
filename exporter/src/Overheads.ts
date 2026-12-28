@@ -1,7 +1,7 @@
 import type { Hit, Recording } from "../vendor/mapviewer/replay/Recording";
 import type { VisibleActor } from "../vendor/mapviewer/replay/ReplayPlayer";
 import type { OverlayData, OverlayTrack } from "./OverlayTrack";
-import { Part, PictureStore, textParts } from "./PictureStore";
+import { PIXEL, Part, PictureStore, textParts } from "./PictureStore";
 import type { GameCache } from "./gameCache";
 import { HitsplatType, resolveHitsplat } from "./overheadTypes";
 import type { Sprite } from "./sprites";
@@ -52,16 +52,6 @@ const BOSS_BAR = { width: 220, height: 18, top: 26 };
 const BOSS_COLORS = { border: 0x1a1712, left: 0x009236, lost: 0x660f10, name: 0xff981f };
 
 /** A white pixel, to make boxes of. */
-const PIXEL: Sprite = {
-    width: 1,
-    height: 1,
-    left: 0,
-    top: 0,
-    pixelWidth: 1,
-    pixelHeight: 1,
-    pixels: Uint8Array.of(255, 255, 255, 255),
-};
-
 /** What the client draws over actors: hitsplats, health bars, icons and speech. */
 export class Overheads {
     /** The hit in each of an actor's places for hitsplats. */
@@ -230,9 +220,10 @@ export class Overheads {
         const filled = ratio > 0 ? Math.max(1, Math.floor(width * part)) : 0;
         const picture = this.pictures.get(`bar:${id}:${filled}`, () => {
             const place = { x: -(width >> 1), y: -height };
+            const clip = [place.x, place.y, place.x + filled, 0] as const;
             return [
                 { sprite: back, ...place, layer: 0 },
-                ...(filled > 0 ? [{ sprite: front, ...place, layer: 1, cutWidth: filled }] : []),
+                { sprite: front, ...place, layer: 1, clip },
             ];
         });
         return { picture, barHeight: height };

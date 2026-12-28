@@ -28,6 +28,9 @@ const MAX_ROWS = 1_000_000;
 const DEFAULT_HITSPLAT_SECONDS = 1.4;
 const DEFAULT_SPEECH_SECONDS = 3;
 const DEFAULT_ACTOR_HEIGHT = 200;
+const DEFAULT_SOUND_RANGE = 15;
+/** Delays of sounds are in client ticks. */
+const SECONDS_PER_CLIENT_TICK = 0.02;
 const SAME_FIGHT_SECONDS = 30;
 
 /** How long reading may block the page before letting it draw. */
@@ -417,6 +420,17 @@ export class RecordingBuilder {
                     maxHitDisabled: int(p.hitsplat_maxhit_disabled, 0),
                 });
                 break;
+            case "osrs.sound": {
+                const [x, y] = list(p.at);
+                recording.sounds.push({
+                    t: t + int(p.delay, 0) * SECONDS_PER_CLIENT_TICK,
+                    soundId: int(p.sound, -1),
+                    from: Number.isFinite(x + y)
+                        ? { x, y, range: int(p.range, DEFAULT_SOUND_RANGE) }
+                        : undefined,
+                });
+                break;
+            }
             case "osrs.head_icons":
                 for (const row of list(p.icons)) {
                     this.headIcons(list(row));

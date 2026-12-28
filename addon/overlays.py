@@ -1,21 +1,13 @@
 """Hitsplats, health bars and other flat pictures that the game draws over the scene."""
 
 import bpy
-import numpy as np
 
-from .materials import new_image
-from .meshes import new_mesh, set_corner_colors
 from .nodes import NodeBuilder
+from .pictures import Pictures
 from .scene_data import SceneData
 
 LOOK_NAME = "OSRS Overlay"
 SIZE_NODE = "Overlay Size"
-UV_MAP = "UVMap"
-COLOR = "Color"
-# Numbers per part of a picture.
-PART_SIZE = 9
-# In pixels, between what is in front and behind in a picture.
-LAYER_GAP = 0.25
 # How close to the camera pictures on the screen are.
 SCREEN_DISTANCE = 1.0
 
@@ -27,14 +19,12 @@ class Overlays:
     """
 
     def __init__(self, data: SceneData):
-        self._data = data
-        self._pictures = {}
+        self._pictures = Pictures(data)
         self._look = _create_look() if data.pictures else None
-        self._material = _create_material(data) if data.pictures else None
 
     def add(self, overlay: dict, view_height: int, reach: float = 0):
         """An object that isn't in a scene yet."""
-        thing = bpy.data.objects.new(overlay["name"], self._picture(overlay["picture"]))
+        thing = bpy.data.objects.new(overlay["name"], self._pictures.get(overlay["picture"]))
         thing.location = (0, 0, overlay["above"])
         for ray in ("diffuse", "glossy", "transmission", "volume_scatter", "shadow"):
             setattr(thing, f"visible_{ray}", False)
@@ -51,38 +41,6 @@ class Overlays:
                 _set_input(modifier, item.identifier, values[item.name])
         return thing
 
-    def _picture(self, index: int):
-        if index not in self._pictures:
-            self._pictures[index] = self._create_picture(index)
-        return self._pictures[index]
-
-    def _create_picture(self, index: int):
-        """A rectangle for each part, a unit a pixel."""
-        source, atlas = self._data.pictures[index], self._data.atlas
-        parts = self._data.array(source["parts"], -1, PART_SIZE)
-        left, top, right, bottom, u0, v0, u1, v1, layer = parts.T
-        z = layer * LAYER_GAP
-        vertices = _rectangles((left, right), (bottom, top), z)
-        # Images start at the bottom.
-        u, v = np.stack((u0, u1)) / atlas["width"], 1 - np.stack((v1, v0)) / atlas["height"]
-
-        corner_count = len(parts) * 4
-        mesh = new_mesh(f"Picture {index}", vertices, np.arange(corner_count, dtype="i4"), 4)
-        uvs = _rectangles(u, v).astype("f4")
-        mesh.uv_layers.new(name=UV_MAP).uv.foreach_set("vector", uvs.ravel())
-        colors = np.ones((len(parts), 4), "f4")
-        colors[:, :3] = self._data.array(source["colors"], -1, 3) / 255
-        set_corner_colors(mesh, COLOR, np.repeat(colors, 4, axis=0))
-        mesh.materials.append(self._material)
-        mesh.update(calc_edges=True)
-        return mesh
-
-
-def _rectangles(x, y, *others) -> np.ndarray:
-    """Corners of rectangles from their ends, counter-clockwise."""
-    corners = ((0, 0), (1, 0), (1, 1), (0, 1))
-    return np.stack([np.stack((x[i], y[j], *others), axis=1) for i, j in corners], axis=1)
-
 
 def _set_input(modifier, identifier: str, value) -> None:
     if hasattr(modifier, "properties"):
@@ -90,26 +48,6 @@ def _set_input(modifier, identifier: str, value) -> None:
     else:
         # Before Blender 5.2.
         modifier[identifier] = value
-
-
-def _create_material(data: SceneData):
-    """Shows the pixels as they are, whatever the light."""
-    size = (data.atlas["width"], data.atlas["height"])
-    image = new_image("OSRS overlays", size, data.array(data.atlas["pixels"]))
-    image.alpha_mode = "CHANNEL_PACKED"
-
-    material = bpy.data.materials.new("OSRS overlay")
-    material.surface_render_method = "DITHERED"
-    material.node_tree.nodes.clear()
-    nodes = NodeBuilder(material.node_tree)
-    texture = nodes.add("ShaderNodeTexImage", image=image, interpolation="Closest").outputs
-    tint = nodes.add("ShaderNodeVertexColor", layer_name=COLOR).outputs["Color"]
-    color = nodes.multiply_colors(texture["Color"], tint)
-    glow = nodes.add("ShaderNodeEmission", {"Color": color}).outputs[0]
-    clear = nodes.add("ShaderNodeBsdfTransparent").outputs[0]
-    surface = nodes.mix_shaders(texture["Alpha"], clear, glow)
-    nodes.add("ShaderNodeOutputMaterial", {"Surface": surface})
-    return material
 
 
 def _create_look():

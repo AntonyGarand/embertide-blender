@@ -82,7 +82,7 @@ export class FontStore {
 
     get(id: number): Font | undefined {
         if (!this.loaded.has(id)) {
-            const file = this.index.getFile(id, 0);
+            const file = id >= 0 ? this.index.getFile(id, 0) : undefined;
             const letters = this.sprites.getAll(id);
             const sizes = file && [...new Uint8Array(file.data.buffer, file.data.byteOffset, 257)];
             this.loaded.set(

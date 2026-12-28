@@ -1,5 +1,7 @@
 # Kept as they were copied, to be easy to compare.
 /exporter/vendor/
+# Written by scripts/update-data.mjs.
+/exporter/data/*.json
 /addon/exporter.mjs
 /dist/
 /out/

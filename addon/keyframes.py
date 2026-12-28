@@ -10,11 +10,11 @@ LINEAR = 1
 BEFORE_EVERYTHING = -10000.0
 
 
-def new_action(name: str):
-    """An action with a slot for an object, and where its curves go."""
+def new_action(name: str, id_type: str = "OBJECT", slot_name: str = "Slot"):
+    """An action with a slot for an object or the like, and where its curves go."""
     action = bpy.data.actions.new(name)
     action.layers.new("Layer").strips.new(type="KEYFRAME")
-    slot, curves = add_slot(action, "OBJECT")
+    slot, curves = add_slot(action, id_type, slot_name)
     return action, slot, curves
 
 

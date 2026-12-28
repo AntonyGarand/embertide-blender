@@ -4,7 +4,7 @@ import bpy
 import numpy as np
 
 from .nodes import NodeBuilder
-from .scene_data import SceneData
+from .scene_data import LibraryData
 
 LOOK_NAME = "OSRS Look"
 SHADING_NODE = "Game Shading"
@@ -30,8 +30,12 @@ def fade_property(index: int) -> str:
 class Materials:
     """Makes each material when it is first used."""
 
-    def __init__(self, data: SceneData, game_shading: bool):
-        self._look = _create_look(game_shading)
+    def __init__(self, data: LibraryData, game_shading: bool | None = None, frame_rate: float = 50):
+        """Without `game_shading` it looks the same as what was imported before."""
+        look = bpy.data.node_groups.get(LOOK_NAME) if game_shading is None else None
+        self._look = look or _create_look(bool(game_shading))
+        # The game's own speeds are per tick.
+        self._ticks_per_frame = data.ticks_per_second / frame_rate
         self._textures = {texture["id"]: texture for texture in data.textures}
         self._images = {
             texture["id"]: new_image(
@@ -84,7 +88,8 @@ class Materials:
         for axis, speed in enumerate(speeds):
             if speed:
                 driver = slide.inputs["Location"].driver_add("default_value", axis).driver
-                driver.expression = f"(frame * {speed} / {TEXTURE_UNITS}) % 1"
+                shift = speed * self._ticks_per_frame / TEXTURE_UNITS
+                driver.expression = f"(frame * {shift:.9g}) % 1"
         vector = {"Vector": slide.outputs["Vector"]}
         return nodes.add("ShaderNodeTexImage", vector, image=self._images[texture])
 
