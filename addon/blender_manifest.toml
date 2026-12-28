@@ -2,11 +2,11 @@ schema_version = "1.0.0"
 
 id = "embertide_blender"
 version = "0.2.0"
-name = "Embertide for Blender"
+name = "OSRS Blender"
 tagline = "Old School RuneScape recordings, models and scenarios"
 maintainer = "Antony Garand"
 type = "add-on"
-website = "https://github.com/AntonyGarand/embertide-blender"
+website = "https://github.com/AntonyGarand/osrs-blender"
 tags = ["Import-Export", "Animation"]
 blender_version_min = "5.0.0"
 license = ["SPDX:BSD-2-Clause"]

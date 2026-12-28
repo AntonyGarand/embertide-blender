@@ -1,20 +1,20 @@
-# Embertide for Blender
+# OSRS Blender
 
-A Blender add-on that opens recordings of Old School RuneScape made with the
-[3D Replay Recorder](https://github.com/Zoinkwiz/3d-recorder) (Embertide) RuneLite
-plugin, as scenes that are ready to render or edit.
+A Blender add-on to make scenes of Old School RuneScape. It takes the models, textures, maps,
+animations and sounds from the game's own files, which RuneLite already keeps on your
+computer.
 
-A recording only says what happened: who stood where, playing which animation. The
-add-on adds the models, textures, map, animations and sounds from the game's own files,
-which RuneLite already keeps on your computer.
+- **Catalogue.** Import any NPC, object, item, effect, interface, texture or sound.
+- **Scenarios.** Open any place in the world, put characters in it, and tell them what to do.
+  They go about it by the rules of the game, unless you say otherwise.
+- **Recordings.** Open what you recorded with the
+  [3D Replay Recorder](https://github.com/Zoinkwiz/3d-recorder) (Embertide) RuneLite plugin,
+  as scenes that are ready to render, edit or add to. A recording only says who stood where,
+  playing which animation. The add-on adds the rest.
 
-It also has a catalogue of those files, to import any NPC, object, item, effect,
-interface, texture or sound without a recording.
+The first two work without a recording.
 
-And it makes scenarios: open any place in the world, or a recording, put characters in it,
-and tell them what to do. They go about it by the rules of the game, unless you say otherwise.
-
-## What you get
+## What you get from a recording
 
 - The map with its textures, and scenery that moves or changes, like doors, trees and
   the floor of a fight. Upper floors are in collections of their own, easy to hide.
@@ -41,7 +41,7 @@ You need:
 - RuneLite, started at least once, for the game files
 
 Download `embertide_blender-<version>.zip` from the
-[releases](https://github.com/AntonyGarand/embertide-blender/releases), and drag it into
+[releases](https://github.com/AntonyGarand/osrs-blender/releases), and drag it into
 Blender, or use _Edit > Preferences > Add-ons > Install from Disk_.
 
 To build it yourself, which leaves it in `dist/`:

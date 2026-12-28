@@ -27,7 +27,7 @@ const WAIT_MS = 1000;
 
 async function fetchJson(url) {
     const response = await fetch(url, {
-        headers: { "User-Agent": "embertide-blender data script" },
+        headers: { "User-Agent": "osrs-blender data script" },
     });
     const json = await response.json();
     if (!response.ok || json.error) {
