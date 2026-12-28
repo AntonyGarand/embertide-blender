@@ -9,7 +9,7 @@ import { Model } from "../../exporter/vendor/rs/model/Model";
 import { drawnFaces, toBlenderVertices } from "../../exporter/src/MeshStore";
 import { Mover, Placement } from "../../exporter/src/Mover";
 import { RigStore } from "../../exporter/src/RigStore";
-import type { SeqTiming } from "../../exporter/src/SeqTiming";
+import { LayeredTiming, type Timing } from "../../exporter/src/SeqTiming";
 import { StillObjects, StillThing } from "../../exporter/src/StillObjects";
 import { exportRecording } from "../../exporter/src/exportRecording";
 import type { GameCache } from "../../exporter/src/gameCache";
@@ -32,7 +32,7 @@ interface Loop {
     end: number;
     at: Placement;
     rig: number;
-    timing: SeqTiming;
+    timing: Timing;
 }
 
 /** What a mover was told to show. */
@@ -48,7 +48,7 @@ class Watched {
         }
         const { start, at, rig, timing } = loop;
         const frame = timing.frameAt((tick - start) % timing.length);
-        return { at, rig, seqId: timing.seqId, frame };
+        return { at, rig, seqId: timing.id, frame };
     }
 }
 
@@ -90,8 +90,8 @@ function spy<T extends object, K extends keyof T>(
     } as T[K];
 }
 
-spy(Mover, "show", (mover, tick, at, rig, frame, timing?: SeqTiming) =>
-    watch(mover).ticks.set(tick, { at, rig, seqId: timing?.seqId ?? -1, frame }),
+spy(Mover, "show", (mover, tick, at, rig, frame, timing?: Timing) =>
+    watch(mover).ticks.set(tick, { at, rig, seqId: timing?.id ?? -1, frame }),
 );
 spy(Mover, "loop", (mover, start, end, at, rig, timing) =>
     watch(mover).loops.push({ start, end, at, rig, timing }),
@@ -126,10 +126,33 @@ function addSkeletalRigs(store: RigStore): void {
     }
 }
 
+/** The steps of an action that aren't in its masks, and then those of the movement that are. */
+function animateLayered(
+    cache: GameCache,
+    model: Model,
+    { action, movement, frames }: LayeredTiming,
+    frame: number,
+): void {
+    const isLeft = new Array<boolean>(256).fill(false);
+    action.masks!.filter((group) => group < 256).forEach((group) => (isLeft[group] = true));
+    [action, movement].forEach((seqType, layer) => {
+        const seqFrame = cache.seqFrames.load(seqType.frameIds[frames[frame][layer]])!;
+        Model.animateOriginX = Model.animateOriginY = Model.animateOriginZ = 0;
+        model.transformInterpolated(
+            ...([seqFrame.base, seqFrame, undefined, isLeft, layer === 1, false, 0xffff] as const),
+        );
+    });
+}
+
 /** Vertices of a rig in a frame of an animation, before the rig's scale. */
 function posed(rig: number, seqId: number, frame: number): Float32Array {
     const cache: GameCache = rigs["cache"];
     const model = Model.copyAnimated(rigs["rigs"][rig].model, false, false);
+    const layered = rigs["rigs"][rig].layered.find(({ id }) => id === seqId);
+    if (layered) {
+        animateLayered(cache, model, layered, frame);
+        return toBlenderVertices(model);
+    }
     const seqType = seqId === -1 ? undefined : cache.seqTypes.load(seqId);
     if (seqType?.isSkeletalSeq()) {
         const seq = cache.skeletalSeqs?.load(seqType.skeletalId);
@@ -218,5 +241,8 @@ const moments = scene.areas.flatMap((area, a) => {
 });
 
 const skeletal = poses.filter(({ seqId }) => rigs.timing(seqId)?.seqType.isSkeletalSeq()).length;
-process.stdout.write(`${poses.length} poses of rigs, ${skeletal} of them skeletal\n`);
+const layered = poses.filter(({ seqId }) => seqId < -1).length;
+process.stdout.write(
+    `${poses.length} poses of rigs, ${skeletal} of them skeletal and ${layered} layered\n`,
+);
 fs.writeFileSync(`${output}.truth.json`, JSON.stringify({ poses, moments }));

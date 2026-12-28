@@ -1,4 +1,4 @@
-import type { SeqTiming } from "./SeqTiming";
+import { LayeredTiming, type Timing } from "./SeqTiming";
 
 /** No animation: the model as it was made. */
 export const STILL = -1;
@@ -18,8 +18,8 @@ export class StripTrack {
     private position = 0;
 
     /** Without timing the model is still. */
-    show(tick: number, rig: number, frame: number, timing?: SeqTiming): void {
-        const seqId = timing?.seqId ?? STILL;
+    show(tick: number, rig: number, frame: number, timing?: Timing): void {
+        const seqId = timing?.id ?? STILL;
         const strip = this.current;
         if (strip && strip[0] === rig && strip[1] === seqId && strip[3] === tick) {
             const next = this.next(strip, frame, timing);
@@ -32,17 +32,18 @@ export class StripTrack {
 
         // The client holds the first frame for a tick more, but not after a loop.
         const looped = strip?.[1] === seqId && strip[3] === tick;
-        this.position = !timing ? 0 : frame > 0 ? timing.starts[frame] : looped ? 0 : -1;
+        const isExact = !timing || timing instanceof LayeredTiming || looped;
+        this.position = timing && frame > 0 ? timing.starts[frame] : isExact ? 0 : -1;
         this.current = [rig, seqId, tick, tick + 1, this.position];
         this.strips.push(this.current);
     }
 
     /** Plays an animation over and over. */
-    loop(start: number, end: number, rig: number, timing: SeqTiming): void {
-        this.strips.push([rig, timing.seqId, start, end, 0]);
+    loop(start: number, end: number, rig: number, timing: Timing): void {
+        this.strips.push([rig, timing.id, start, end, 0]);
     }
 
-    private next(strip: Strip, frame: number, timing?: SeqTiming): number | undefined {
+    private next(strip: Strip, frame: number, timing?: Timing): number | undefined {
         if (!timing) {
             return 0;
         }

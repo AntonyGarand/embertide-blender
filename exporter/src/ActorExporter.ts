@@ -1,16 +1,29 @@
-import { LOCAL_PLAYER_ID } from "../vendor/mapviewer/replay/Recording";
+import { LOCAL_PLAYER_ID, ReplayActor } from "../vendor/mapviewer/replay/Recording";
 import { getFrameAt } from "../vendor/mapviewer/replay/ReplayAnimation";
 import type { ReplayFrame, VisibleActor } from "../vendor/mapviewer/replay/ReplayPlayer";
 import type { GraphicExporter } from "./GraphicExporter";
 import type { Placement } from "./Mover";
 import type { Overheads } from "./Overheads";
 import type { RigSource } from "./RigStore";
+import type { LayeredTiming, SeqTiming } from "./SeqTiming";
 import type { AreaContext } from "./context";
+import { findIdleSeqs, isLayered } from "./layers";
 import { named, npcSource, playerSource } from "./models";
 import { RADIANS_PER_UNIT } from "./units";
 
+/** An action over a movement that is going on. */
+interface Layered {
+    timing: LayeredTiming;
+    rig: number;
+    /** Last tick it was shown. */
+    tick: number;
+}
+
 /** Exports players and NPCs, with what they have over and on them. */
 export class ActorExporter {
+    private readonly layered = new Map<ReplayActor, Layered>();
+    private readonly idleSeqs = new Map<ReplayActor, Set<number>>();
+
     constructor(
         private readonly context: AreaContext,
         private readonly graphics: GraphicExporter,
@@ -49,8 +62,48 @@ export class ActorExporter {
         }
         const mover = movers.get(`actor:${actor.id}`, name, npcId === -1 ? "Players" : "NPCs");
         mover.isLocalPlayer = actor.id === LOCAL_PLAYER_ID;
-        mover.show(tick, at, rig, frame, timing);
+        const layered = timing && isActing && this.layer(tick, visible, rig, timing);
+        if (layered) {
+            const movement = getFrameAt(layered.movement, 0, time - sample.poseStart);
+            mover.show(tick, at, rig, layered.show(frame, movement), layered);
+        } else {
+            mover.show(tick, at, rig, frame, timing);
+        }
         this.overheads.add(mover.overlays, tick, time, visible);
+    }
+
+    /** Of an action that leaves parts of the body to a movement that is going on, if it is. */
+    private layer(
+        tick: number,
+        { actor, sample }: VisibleActor,
+        rig: number,
+        { seqType: action }: SeqTiming,
+    ): LayeredTiming | undefined {
+        const { rigs } = this.context;
+        const movement = rigs.timing(sample.poseSeqId)?.seqType;
+        if (!movement || !isLayered(action, movement) || this.isIdle(actor, movement.id)) {
+            return undefined;
+        }
+        let layered = this.layered.get(actor);
+        if (
+            layered?.tick !== tick - 1 ||
+            layered.rig !== rig ||
+            layered.timing.action !== action ||
+            layered.timing.movement !== movement
+        ) {
+            layered = { timing: rigs.layer(rig, action, movement), rig, tick };
+            this.layered.set(actor, layered);
+        }
+        layered.tick = tick;
+        return layered.timing;
+    }
+
+    private isIdle(actor: ReplayActor, seqId: number): boolean {
+        let idle = this.idleSeqs.get(actor);
+        if (!idle) {
+            this.idleSeqs.set(actor, (idle = findIdleSeqs(actor)));
+        }
+        return idle.has(seqId);
     }
 
     private placementOf({ x, y, sample }: VisibleActor): Placement {

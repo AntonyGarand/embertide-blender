@@ -1,6 +1,6 @@
 import type { ArrayRef, BinaryWriter } from "./BinaryWriter";
 import { OverlaySet, OverlayTrack } from "./OverlayTrack";
-import type { SeqTiming } from "./SeqTiming";
+import type { Timing } from "./SeqTiming";
 import { Spans } from "./Spans";
 import { Strip, StripTrack } from "./StripTrack";
 
@@ -45,14 +45,14 @@ export class Mover {
     ) {}
 
     /** Shows it at a tick, in a frame of an animation; without timing the model is still. */
-    show(tick: number, at: Placement, rig: number, frame: number, timing?: SeqTiming): void {
+    show(tick: number, at: Placement, rig: number, frame: number, timing?: Timing): void {
         this.spans.add(tick, tick + 1);
         this.moveTo(tick, at);
         this.track.show(tick, rig, frame, timing);
     }
 
     /** Shows it in one place, playing an animation over and over. */
-    loop(start: number, end: number, at: Placement, rig: number, timing: SeqTiming): void {
+    loop(start: number, end: number, at: Placement, rig: number, timing: Timing): void {
         this.spans.add(start, end);
         if (this.keys.length === 0) {
             this.moveTo(start, at);

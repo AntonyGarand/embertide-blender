@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import type { SeqTiming } from "../exporter/src/SeqTiming";
+import type { SeqType } from "../exporter/vendor/rs/config/seqtype/SeqType";
+import { LayeredTiming, type SeqTiming } from "../exporter/src/SeqTiming";
 import { StripTrack } from "../exporter/src/StripTrack";
 
 function timingOf(starts: number[], length: number, loopStart = 0): SeqTiming {
     return {
-        seqId: 7,
+        id: 7,
         starts,
         length,
         loopStart,
@@ -14,7 +15,7 @@ function timingOf(starts: number[], length: number, loopStart = 0): SeqTiming {
                 0,
                 starts.findLastIndex((start) => start <= tick),
             ),
-    } as SeqTiming;
+    } as unknown as SeqTiming;
 }
 
 /** What Blender shows: repeats a strip that is longer than its animation. */
@@ -70,5 +71,21 @@ describe("StripTrack", () => {
             [1, -1, 9, 10],
             [1, 7, 10, 11],
         ]);
+    });
+
+    it("plays back animations over each other in one strip", () => {
+        const layered = new LayeredTiming(-2, {} as SeqType, {} as SeqType);
+        const track = new StripTrack();
+        const shown: [number, number][] = [
+            [0, 3],
+            [0, 3],
+            [0, 0],
+            [1, 0],
+            [1, 1],
+            [1, 1],
+        ];
+        shown.forEach((frames, tick) => track.show(tick, 0, layered.show(...frames), layered));
+        expect(track.strips).toEqual([[0, -2, 0, 6, 0]]);
+        expect(shown.map((_, tick) => layered.frames[layered.frameAt(tick)])).toEqual(shown);
     });
 });

@@ -1,9 +1,10 @@
+import type { SeqType } from "../vendor/rs/config/seqtype/SeqType";
 import type { Model } from "../vendor/rs/model/Model";
 import type { SeqFrame } from "../vendor/rs/model/seq/SeqFrame";
 import { SeqTransformType } from "../vendor/rs/model/seq/SeqTransformType";
 import type { SkeletalSeq } from "../vendor/rs/model/skeletal/SkeletalSeq";
 import type { ArrayRef, BinaryWriter } from "./BinaryWriter";
-import { SeqTiming } from "./SeqTiming";
+import { LayeredTiming, SeqTiming, type Timing } from "./SeqTiming";
 import { STILL } from "./StripTrack";
 import {
     Affine,
@@ -18,6 +19,7 @@ import {
 } from "./bones";
 import type { GameCache } from "./gameCache";
 import { MeshStore, drawnFaces } from "./MeshStore";
+import { layerFrames } from "./layers";
 import { UNITS_PER_TILE } from "./units";
 
 /** Location, rotation (w, x, y, z) and scale. */
@@ -55,7 +57,9 @@ interface BoneData {
 }
 
 interface ActionData {
+    /** What strips call it: the animation, or a number under 0. */
     seqId: number;
+    name: string;
     /** Tick each pose starts at. */
     starts: number[];
     length: number;
@@ -68,6 +72,7 @@ interface Rig {
     mesh: number;
     skeletal: boolean;
     seqIds: Set<number>;
+    layered: LayeredTiming[];
 }
 
 interface Pose {
@@ -81,6 +86,7 @@ export class RigStore {
     private readonly rigs: Rig[] = [];
     private readonly ids = new Map<string, number>();
     private readonly timings = new Map<number, SeqTiming | undefined>();
+    private lastLayeredId = STILL;
 
     constructor(
         private readonly cache: GameCache,
@@ -119,6 +125,13 @@ export class RigStore {
         return id;
     }
 
+    /** Starts an animation over another on a rig. */
+    layer(rig: number, action: SeqType, movement: SeqType): LayeredTiming {
+        const timing = new LayeredTiming(--this.lastLayeredId, action, movement);
+        this.rigs[rig].layered.push(timing);
+        return timing;
+    }
+
     private create(source: RigSource, skeletal: boolean): number {
         let model: Model | undefined;
         try {
@@ -133,24 +146,26 @@ export class RigStore {
         if (!model || mesh === -1) {
             return -1;
         }
-        return this.rigs.push({ source, model, mesh, skeletal, seqIds: new Set() }) - 1;
+        const rig = { source, model, mesh, skeletal, seqIds: new Set<number>(), layered: [] };
+        return this.rigs.push(rig) - 1;
     }
 
     write(): RigData[] {
         return this.rigs.map((rig) => this.writeRig(rig));
     }
 
-    private writeRig({ source, model, mesh, skeletal, seqIds }: Rig): RigData {
+    private writeRig({ source, model, mesh, skeletal, seqIds, layered }: Rig): RigData {
         const poses: Pose[] = [];
-        const actions = [...seqIds].map((seqId): ActionData => {
-            const timing = this.timing(seqId);
+        const timings = [...[...seqIds].map((seqId) => this.timing(seqId)), ...layered];
+        const actions = timings.map((timing): ActionData => {
             const firstPose = poses.length;
             if (!timing) {
                 poses.push({ bones: [], fades: new Map() });
-                return { seqId, starts: [0], length: 1, firstPose };
+                return { seqId: STILL, name: "Still", starts: [0], length: 1, firstPose };
             }
-            timing.starts.forEach((_, frame) => poses.push(this.pose(model, seqId, frame)));
-            return { seqId, starts: timing.starts, length: timing.length, firstPose };
+            const { id, starts, length } = timing;
+            starts.forEach((_, frame) => poses.push(this.pose(model, timing, frame)));
+            return { seqId: id, name: nameOf(timing), starts, length, firstPose };
         });
 
         const weights = [...boneWeights(model, skeletal)];
@@ -194,8 +209,12 @@ export class RigStore {
         };
     }
 
-    private pose(model: Model, seqId: number, frame: number): Pose {
-        const seqType = this.cache.seqTypes.load(seqId);
+    private pose(model: Model, timing: Timing, frame: number): Pose {
+        if (timing instanceof LayeredTiming) {
+            const [action, movement] = timing.frames[frame];
+            return this.layeredPose(model, timing, action, movement);
+        }
+        const { seqType } = timing as SeqTiming;
         if (seqType.isSkeletalSeq()) {
             const seq = this.cache.skeletalSeqs?.load(seqType.skeletalId);
             return seq
@@ -203,9 +222,23 @@ export class RigStore {
                 : { bones: [], fades: new Map() };
         }
         const seqFrame = this.cache.seqFrames.load(seqType.frameIds[frame]);
-        return seqFrame && model.vertexLabels
-            ? { bones: classicBones(model, seqFrame), fades: classicFades(seqFrame) }
-            : { bones: [], fades: new Map() };
+        return classicPose(model, seqFrame ? [seqFrame] : []);
+    }
+
+    private layeredPose(
+        model: Model,
+        { action, movement }: LayeredTiming,
+        actionFrame: number,
+        movementFrame: number,
+    ): Pose {
+        const { seqFrames } = this.cache;
+        const over = seqFrames.load(action.frameIds[actionFrame]);
+        const under = seqFrames.load(movement.frameIds[movementFrame]);
+        const frames = over && under ? layerFrames(over, under, action.masks ?? []) : [over, under];
+        return classicPose(
+            model,
+            frames.filter((seqFrame) => seqFrame !== undefined),
+        );
     }
 
     /** Groups of faces that always fade alike are written as one. */
@@ -240,6 +273,18 @@ export class RigStore {
                 faces: this.out.ints(faces),
             }));
     }
+}
+
+function nameOf(timing: Timing): string {
+    return timing instanceof LayeredTiming
+        ? `Animation ${timing.action.id} over ${timing.movement.id}`
+        : `Animation ${timing.id}`;
+}
+
+function classicPose(model: Model, frames: SeqFrame[]): Pose {
+    return model.vertexLabels
+        ? { bones: classicBones(model, frames), fades: classicFades(frames) }
+        : { bones: [], fades: new Map() };
 }
 
 function getCenter(model: Model, vertices: number[], weights: number[]): number[] {
@@ -277,14 +322,15 @@ function writeChannels(
     channels.set([...location, ...rotation, ...scale], offset);
 }
 
-function classicFades(frame: SeqFrame): Map<number, number> {
+function classicFades(frames: SeqFrame[]): Map<number, number> {
     const fades = new Map<number, number>();
-    const { types, labels } = frame.base;
-    for (let i = 0; i < frame.transformCount; i++) {
-        const group = frame.transformGroups[i];
-        if (types[group] === SeqTransformType.ALPHA) {
-            for (const label of labels[group]) {
-                fades.set(label, (fades.get(label) ?? 0) + (frame.transformX[i] * 8) / 255);
+    for (const { base, transformCount, transformGroups, transformX } of frames) {
+        for (let i = 0; i < transformCount; i++) {
+            const group = transformGroups[i];
+            if (base.types[group] === SeqTransformType.ALPHA) {
+                for (const label of base.labels[group]) {
+                    fades.set(label, (fades.get(label) ?? 0) + (transformX[i] * 8) / 255);
+                }
             }
         }
     }

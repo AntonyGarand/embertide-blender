@@ -25,6 +25,7 @@ CHANNELS = (
 
 @dataclass
 class RigAction:
+    name: str
     action: bpy.types.Action
     bones_slot: bpy.types.ActionSlot
     fades_slot: bpy.types.ActionSlot | None
@@ -142,8 +143,7 @@ def _create_actions(data: SceneData, source: dict, names: list[str]) -> dict[int
         seq_id, length = item["seqId"], item["length"]
         starts = np.array(item["starts"], "f4")
         rows = slice(item["firstPose"], item["firstPose"] + len(starts))
-        suffix = "still" if seq_id == STILL else f"animation {seq_id}"
-        action, bones_slot, curves = new_action(f"{source['name']} {suffix}")
+        action, bones_slot, curves = new_action(f"{source['name']} {item['name'].lower()}")
         for path, index, values in channels:
             add_stepped_curve(curves, path, index, starts, values[rows])
         fades_slot = None
@@ -156,7 +156,7 @@ def _create_actions(data: SceneData, source: dict, names: list[str]) -> dict[int
         action.frame_start = 0
         action.frame_end = length
         action.use_fake_user = True
-        actions[seq_id] = RigAction(action, bones_slot, fades_slot, length)
+        actions[seq_id] = RigAction(item["name"], action, bones_slot, fades_slot, length)
     return actions
 
 

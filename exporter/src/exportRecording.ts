@@ -15,7 +15,7 @@ import { openGameCache } from "./gameCache";
 import { TICKS_PER_SECOND } from "./units";
 
 /** Goes up whenever what is written changes; the add-on checks it. */
-export const FORMAT_VERSION = 3;
+export const FORMAT_VERSION = 4;
 
 export interface SceneFile {
     version: number;

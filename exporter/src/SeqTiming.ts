@@ -1,31 +1,14 @@
 import type { SeqType } from "../vendor/rs/config/seqtype/SeqType";
 
-/** When each frame of an animation starts, in client ticks. */
-export class SeqTiming {
+/** When each frame of something that plays starts, in client ticks. */
+export abstract class Timing {
     readonly starts: number[] = [];
-    readonly length: number;
+    length = 0;
     /** Tick a repeating animation goes back to. */
-    readonly loopStart: number;
+    loopStart = 0;
 
-    constructor(readonly seqType: SeqType) {
-        const skeletal = seqType.isSkeletalSeq();
-        const count = skeletal
-            ? Math.max(0, seqType.getSkeletalDuration())
-            : (seqType.frameIds?.length ?? 0);
-        let time = 0;
-        for (let i = 0; i < count; i++) {
-            this.starts.push(time);
-            time += skeletal ? 1 : Math.max(1, seqType.frameLengths?.[i] ?? 1);
-        }
-        this.length = time;
-        const { frameStep } = seqType;
-        this.loopStart = frameStep > 0 && frameStep <= count ? this.starts[count - frameStep] : 0;
-    }
-
-    /** Id of the animation. */
-    get seqId(): number {
-        return this.seqType.id;
-    }
+    /** @param id Tells apart what plays on a rig. */
+    constructor(readonly id: number) {}
 
     get frameCount(): number {
         return this.starts.length;
@@ -38,5 +21,57 @@ export class SeqTiming {
             frame++;
         }
         return frame;
+    }
+
+    protected add(ticks: number): void {
+        this.starts.push(this.length);
+        this.length += ticks;
+    }
+}
+
+/** An animation of the game. */
+export class SeqTiming extends Timing {
+    constructor(readonly seqType: SeqType) {
+        super(seqType.id);
+        const skeletal = seqType.isSkeletalSeq();
+        const count = skeletal
+            ? Math.max(0, seqType.getSkeletalDuration())
+            : (seqType.frameIds?.length ?? 0);
+        for (let i = 0; i < count; i++) {
+            this.add(skeletal ? 1 : Math.max(1, seqType.frameLengths?.[i] ?? 1));
+        }
+        const { frameStep } = seqType;
+        if (frameStep > 0 && frameStep <= count) {
+            this.loopStart = this.starts[count - frameStep];
+        }
+    }
+}
+
+/**
+ * An animation played over another, like an attack while running. Each has a clock of
+ * its own, so this holds what they showed together one time, and grows as that goes on.
+ */
+export class LayeredTiming extends Timing {
+    /** The frame of either, for each frame of this. */
+    readonly frames: [action: number, movement: number][] = [];
+
+    constructor(
+        id: number,
+        readonly action: SeqType,
+        readonly movement: SeqType,
+    ) {
+        super(id);
+    }
+
+    /** Shows two frames for the next tick, and returns which of its own that is. */
+    show(action: number, movement: number): number {
+        const last = this.frames[this.frames.length - 1];
+        if (last?.[0] === action && last[1] === movement) {
+            this.length++;
+        } else {
+            this.frames.push([action, movement]);
+            this.add(1);
+        }
+        return this.frames.length - 1;
     }
 }

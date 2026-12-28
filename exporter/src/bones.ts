@@ -57,8 +57,8 @@ function rotation(x: number, y: number, z: number): number[] {
     );
 }
 
-/** What a frame of a classic animation does to each vertex group of a model. */
-export function classicBones(model: Model, frame: SeqFrame): Affine[] {
+/** What frames of classic animations, one after another, do to each vertex group of a model. */
+export function classicBones(model: Model, frames: SeqFrame[]): Affine[] {
     const groups = model.vertexLabels;
     const bones = groups.map(identity);
     const sums = groups.map((vertices) => {
@@ -72,8 +72,8 @@ export function classicBones(model: Model, frame: SeqFrame): Affine[] {
     });
     let origin: Vector = [0, 0, 0];
 
-    const apply = (index: number, x: number, y: number, z: number) => {
-        const { types, labels, masks } = frame.base;
+    const apply = ({ base }: SeqFrame, index: number, x: number, y: number, z: number) => {
+        const { types, labels, masks } = base;
         if (masks[index] !== FULL_MASK) {
             return;
         }
@@ -119,16 +119,20 @@ export function classicBones(model: Model, frame: SeqFrame): Affine[] {
         }
     };
 
-    for (let i = 0; i < frame.transformCount; i++) {
-        if (frame.resetOriginGroups[i] !== -1) {
-            apply(frame.resetOriginGroups[i], 0, 0, 0);
+    for (const frame of frames) {
+        origin = [0, 0, 0];
+        for (let i = 0; i < frame.transformCount; i++) {
+            if (frame.resetOriginGroups[i] !== -1) {
+                apply(frame, frame.resetOriginGroups[i], 0, 0, 0);
+            }
+            apply(
+                frame,
+                frame.transformGroups[i],
+                frame.transformX[i],
+                frame.transformY[i],
+                frame.transformZ[i],
+            );
         }
-        apply(
-            frame.transformGroups[i],
-            frame.transformX[i],
-            frame.transformY[i],
-            frame.transformZ[i],
-        );
     }
     return bones;
 }

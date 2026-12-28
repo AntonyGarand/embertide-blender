@@ -16,7 +16,8 @@ RuneLite already keeps on your computer.
 - Hitsplats, health bars, prayer and skull icons, overhead text and the health bar of a
   boss, with the game's own sprites and letters.
 - An armature for everything that moves, with each of the game's animations as an
-  action and what was played laid out as NLA strips.
+  action and what was played laid out as NLA strips. Attacking or eating while running is
+  one action, mixed as the game does.
 - The camera of the player, zoom included, and one that follows the player.
 - A sun, the recorded sky colour, and a marker on the timeline for every event.
 - One Blender scene for each part of the world the recording visits.
@@ -72,6 +73,7 @@ them bigger for a bigger window, they can be small: change the _Overlay size_ va
 
 - Playback in the viewport can be slower than real time on a slow computer. Hiding the
   Effects and Projectiles collections helps. Renders aren't affected.
+- Newer, skeletal animations aren't mixed with running: the legs follow the animation.
 - Sound, the chatbox and the other panels of the interface are left out. What the
   recording says about events is in the timeline markers.
 - A recording doesn't tell which style of health bar an actor has, so all are green and

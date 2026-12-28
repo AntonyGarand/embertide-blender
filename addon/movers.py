@@ -76,8 +76,7 @@ class Movers:
         for seq_id, start, end, offset in strips:
             source = rig.actions[seq_id]
             duration = end - start
-            name = "Still" if seq_id == STILL else f"Animation {seq_id}"
-            strip = track.strips.new(name, frame(start), source.action)
+            strip = track.strips.new(source.name, frame(start), source.action)
             strip.action_slot = getattr(source, slot_name)
             strip.extrapolation = "NOTHING"
             if offset + duration <= source.length or seq_id == STILL:

@@ -7,7 +7,7 @@ import numpy as np
 
 from .exporter import ExportError
 
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4
 
 
 class SceneData:
