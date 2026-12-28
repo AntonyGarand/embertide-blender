@@ -20,9 +20,9 @@ function timingOf(starts: number[], length: number, loopStart = 0): SeqTiming {
 
 /** What Blender shows: repeats a strip that is longer than its animation. */
 function playBack(track: StripTrack, timing: SeqTiming): number[] {
-    return track.strips.flatMap(([, , start, end, offset]) =>
+    return track.strips.flatMap(([, , start, end, offset, isHeld]) =>
         Array.from({ length: end - start }, (_, i) =>
-            timing.frameAt(offset === 0 ? i % timing.length : offset + i),
+            timing.frameAt(isHeld ? offset : offset === 0 ? i % timing.length : offset + i),
         ),
     );
 }
@@ -42,6 +42,7 @@ describe("StripTrack", () => {
         ["a start halfway", [1, 1, 1, 2, 0, 0, 1]],
         ["an animation that starts again", [0, 0, 1, 0, 0, 0, 1, 1]],
         ["frames that are skipped or held", [0, 2, 2, 2, 1, 1, 1, 1, 1]],
+        ["a frame that is held in between", [0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1]],
     ])("plays back %s", (_, frames) => {
         expect(playBack(record(frames, timing), timing)).toEqual(frames);
     });
@@ -87,5 +88,16 @@ describe("StripTrack", () => {
         shown.forEach((frames, tick) => track.show(tick, 0, layered.show(...frames), layered));
         expect(track.strips).toEqual([[0, -2, 0, 6, 0]]);
         expect(shown.map((_, tick) => layered.frames[layered.frameAt(tick)])).toEqual(shown);
+    });
+
+    it("writes a frame that is held once", () => {
+        const held = record(
+            Array.from({ length: 100 }, () => 1),
+            timing,
+        );
+        expect(held.strips).toEqual([
+            [0, 7, 0, 3, 2],
+            [0, 7, 3, 100, 2, true],
+        ]);
     });
 });

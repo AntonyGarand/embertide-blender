@@ -9,7 +9,7 @@ from typing import NamedTuple
 from . import exporter
 from .preferences import get_preferences
 
-CATALOG_VERSION = 2
+CATALOG_VERSION = 3
 NO_SKELETON = -1
 KINDS = (
     ("place", "Places", "Parts of the world, to make scenes in", "WORLD"),
@@ -17,6 +17,7 @@ KINDS = (
     ("scenery", "Scenery", "Objects on the map, like trees and doors", "MESH_CUBE"),
     ("item", "Items", "As they look on the ground", "MESH_CIRCLE"),
     ("effect", "Effects", "Spells, projectiles and the like", "SHADERFX"),
+    ("model", "Models", "Parts that NPCs, items and scenery are made of", "OUTLINER_OB_MESH"),
     ("interface", "Interfaces", "Windows, as a new player sees them", "WINDOW"),
     ("sprite", "Sprites", "Pictures that interfaces are made of", "IMAGE_DATA"),
     ("texture", "Textures", "What the surface of models is covered with", "TEXTURE"),
@@ -30,6 +31,7 @@ SINGULAR = {
     "scenery": "Object",
     "item": "Item",
     "effect": "Effect",
+    "model": "Model",
     "interface": "Interface",
     "sprite": "Sprite",
     "texture": "Texture",
@@ -68,6 +70,8 @@ class Entry(NamedTuple):
     internal_name: str
     # Those it has by itself; the first is what it does most.
     animations: tuple[int, ...] = ()
+    # Of its menu, each with the ID of what is there after it: -1 if nothing is.
+    actions: tuple[tuple[str, int], ...] = ()
 
     @property
     def label(self) -> str:
@@ -86,6 +90,15 @@ class Entry(NamedTuple):
     @property
     def search_text(self) -> str:
         return f"{self.name} {self.internal_name} {self.number_text}".lower()
+
+
+class Spawn(NamedTuple):
+    """Where an NPC is."""
+
+    npc: int
+    x: int
+    y: int
+    plane: int
 
 
 class Animation(NamedTuple):
@@ -108,9 +121,19 @@ class Catalog:
             ]
             for kind, *_ in KINDS
         }
+        self._by_number = {
+            kind: {entry.id: entry for entry in entries} for kind, entries in self._entries.items()
+        }
         self._texts = {}
         self._animations = {item[0]: Animation(*item) for item in content["animations"]}
+        # By the first word of their names, which says who they are of.
+        self._alike = {}
+        for animation in self._animations.values():
+            words = animation.name.split("_")
+            self._alike.setdefault(words[0], []).append((words, animation.id))
+        self._sounds = {entry.internal_name: entry.id for entry in self._entries["sound"]}
         self._wearable = frozenset(content["wearable"])
+        self.spawns = [Spawn(*spawn) for spawn in content["spawns"]]
 
     def search(self, kind: str, query: str) -> list[Entry]:
         """What has every word of the query, with names that start with it first."""
@@ -129,7 +152,7 @@ class Catalog:
         return found
 
     def get(self, kind: str, number: int) -> Entry | None:
-        return next((entry for entry in self._entries[kind] if entry.id == number), None)
+        return self._by_number[kind].get(number)
 
     def is_wearable(self, item: int) -> bool:
         return item in self._wearable
@@ -170,9 +193,8 @@ class Catalog:
         """The one that starts most like the idle one, and says the least besides that."""
         start = idle.split("_")
         best = None
-        for animation in self._animations.values():
-            name = animation.name.split("_")
-            if name[0] != start[0] or not any(word in name for word in words):
+        for name, number in self._alike.get(start[0], ()):
+            if not any(word in name for word in words):
                 continue
             alike = next(
                 (i for i, (a, b) in enumerate(zip(name, start, strict=False)) if a != b),
@@ -180,14 +202,13 @@ class Catalog:
             )
             rank = (alike, -len(name))
             if best is None or rank > best[0]:
-                best = (rank, animation.id)
+                best = (rank, number)
         return best and best[1]
 
     def _sound_like(self, name: str, word: str) -> int | None:
         """One called after a word of a name, like "goblin_hit"."""
-        sounds = {entry.internal_name: entry.id for entry in self._entries["sound"]}
         candidates = (f"{part}_{word}" for part in name.split("_") if part)
-        return next((sounds[sound] for sound in candidates if sound in sounds), None)
+        return next((self._sounds[sound] for sound in candidates if sound in self._sounds), None)
 
     def own_animations(self, entry: Entry) -> list[Animation]:
         return [self._animations[i] for i in entry.animations if i in self._animations]

@@ -8,9 +8,11 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 from ..meshes import LOC
-from .stage_map import StageMap, Tile, loc_at, map_of, remove_loc
+from .stage_map import StageMap, Tile, loc_at, locs_of, map_of, remove_loc
 
 QUARTER = math.pi / 2
+# Shape of a straight wall, which doors have too.
+WALL = 0
 
 
 def pieces_of(scene: bpy.types.Scene) -> list[bpy.types.Object]:
@@ -94,6 +96,35 @@ def take_out(scene: bpy.types.Scene, index: int) -> bpy.types.Object | None:
     size = (depth, width) if turned % 2 else (width, depth)
     make_piece(root, number, shape, (turns + turned) % 4, *size)
     return root
+
+
+def find_partner(scene: bpy.types.Scene, piece, fits) -> bpy.types.Object | None:
+    """
+    The other half of a double door or a gate, taken out of the map if it is still in it.
+    `fits` tells whether something with an ID can be that.
+    """
+    number, shape, turns, x, y, plane = loc_of(map_of(scene), piece)
+    if shape != WALL:
+        return None
+    # Walls are at the west, north, east and south of their tile.
+    along = (0, 1) if turns % 2 == 0 else (1, 0)
+    tiles = [(x + side * along[0], y + side * along[1]) for side in (-1, 1)]
+
+    def is_half(loc) -> bool:
+        other, *place = loc[:3]
+        return (
+            place == [shape, turns]
+            and tuple(loc[3:5]) in tiles
+            and loc[5] == plane
+            and other != number
+            and fits(other)
+        )
+
+    for other in pieces_of(scene):
+        if is_half(loc_of(map_of(scene), other)):
+            return other
+    halves = (index for index, loc in enumerate(locs_of(scene)) if is_half(loc))
+    return next(filter(None, (take_out(scene, index) for index in halves)), None)
 
 
 def _split(scene, thing, index: int) -> bpy.types.Object | None:

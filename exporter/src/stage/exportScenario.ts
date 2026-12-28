@@ -9,11 +9,13 @@ import { createContext } from "../createContext";
 import type { SceneFile } from "../exportRecording";
 import { openGameCache } from "../gameCache";
 import { UNITS_PER_TILE } from "../units";
+import type { Absence } from "./Performance";
 import { Simulation, type StepResult } from "./Simulation";
 import { Stage, areaOf } from "./Stage";
 import { Terrain } from "./Terrain";
 import { Wardrobe } from "./Wardrobe";
-import type { Scenario, StepOf } from "./scenario";
+import type { MapLoc } from "../AreaMap";
+import type { MapChange, Scenario, Step } from "./scenario";
 import { sceneryOf } from "./sceneryOf";
 
 /** How a scenario went, for whoever makes it. */
@@ -21,6 +23,8 @@ export interface ScenarioReport {
     steps: StepResult[];
     messages: string[];
     characters: Record<string, CharacterReport>;
+    /** What of the map was gone, and when. */
+    absences: Absence[];
 }
 
 interface CharacterReport {
@@ -45,7 +49,7 @@ export function exportScenario(file: string, directory: string, output: string):
     const library = new Library(cache, output);
     const stage = new Stage(stageMap);
     const wardrobe = new Wardrobe(cache);
-    const buildMap = (changes: StepOf<"scenery">[]) =>
+    const buildMap = (changes: MapChange[]) =>
         new AreaMap(
             cache,
             areaOf(stageMap, 1),
@@ -54,7 +58,7 @@ export function exportScenario(file: string, directory: string, output: string):
         );
     const map = buildMap([]);
 
-    const { clientTicks, steps, routes, messages } = new Simulation(scenario, {
+    const { clientTicks, steps, routes, absences, messages } = new Simulation(scenario, {
         cache,
         stage,
         wardrobe,
@@ -69,11 +73,8 @@ export function exportScenario(file: string, directory: string, output: string):
         ...createContext(cache, library, stage.recording),
         colors: new Map(characters.map(({ id, colors }) => [id, new Map(colors)])),
         showsEveryone: true,
-        drawnLocs: new Set(
-            scenario.steps.flatMap((step) =>
-                step.kind === "scenery" && step.before ? [step.before.join()] : [],
-            ),
-        ),
+        drawnLocs: new Set(scenario.steps.flatMap(objectsOf).map((loc) => loc.join())),
+        dialogues: stage.dialogues,
     };
     const parts = { map: false, events: true, music };
     const exporter = new AreaExporter(context, areaOf(stageMap, clientTicks), map, parts);
@@ -92,6 +93,14 @@ export function exportScenario(file: string, directory: string, output: string):
         title: "Scenario",
         truncated: false,
         areas: [area],
-        scenario: { steps, messages, characters: Object.fromEntries(reports) },
+        scenario: { steps, messages, characters: Object.fromEntries(reports), absences },
     });
+}
+
+/** Objects of the map that a step is about, which are in Blender already. */
+function objectsOf(step: Step): MapLoc[] {
+    if (step.kind === "use") {
+        return step.objects.map(({ loc }) => loc);
+    }
+    return step.kind === "scenery" && step.before ? [step.before] : [];
 }

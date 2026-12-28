@@ -1,19 +1,29 @@
 import fs from "fs";
 
+import type { LocType } from "../../vendor/rs/config/loctype/LocType";
 import type { NpcType } from "../../vendor/rs/config/npctype/NpcType";
 import type { SeqType } from "../../vendor/rs/config/seqtype/SeqType";
 import type { GameCache } from "../gameCache";
 import { isNamed } from "../models";
-import { type InternalNames, loadInternalNames } from "./names";
 import { slotOf } from "../stage/playerLook";
+import { Outcomes } from "./Outcomes";
+import { type InternalNames, loadInternalNames } from "./names";
 import { readPlaces } from "./places";
 import { readSkeletons } from "./skeletons";
 
 /** Goes up whenever what is written changes; the add-on checks it. */
-export const CATALOG_VERSION = 2;
+export const CATALOG_VERSION = 3;
 
 /** Its name is empty if players never see one. The animations are those it has by itself. */
-type ModelEntry = [id: number, name: string, internalName: string, seqIds?: number[]];
+type ModelEntry = [
+    id: number,
+    name: string,
+    internalName: string,
+    seqIds?: number[],
+    actions?: Action[],
+];
+/** From the menu of something, and the ID of what it turns into: see `Outcomes`. */
+type Action = [name: string, into: number];
 type FileEntry = [id: number, name: string, internalName: string];
 /** Animations with the same skeleton fit the same models; -1 if it isn't known. */
 type AnimationEntry = [id: number, internalName: string, skeleton: number];
@@ -24,6 +34,8 @@ export interface Catalog {
     scenery: ModelEntry[];
     item: ModelEntry[];
     effect: ModelEntry[];
+    /** Called after what they are of, as they have no names. */
+    model: FileEntry[];
     interface: FileEntry[];
     sprite: FileEntry[];
     texture: FileEntry[];
@@ -35,24 +47,29 @@ export interface Catalog {
     animations: AnimationEntry[];
     /** The items that players can wear or hold. */
     wearable: number[];
+    /** Where NPCs are: ID, x, y and plane. */
+    spawns: [npc: number, x: number, y: number, plane: number][];
 }
 
 /** Writes a list of everything there is to import. */
 export async function writeCatalog(cache: GameCache, output: string): Promise<void> {
-    const catalog = createCatalog(cache, await loadInternalNames());
+    const { default: spawns } = await import("../../data/spawns.json");
+    const catalog = createCatalog(cache, await loadInternalNames(), spawns);
     fs.writeFileSync(output, JSON.stringify(catalog));
 }
 
-function createCatalog(cache: GameCache, names: InternalNames): Catalog {
+function createCatalog(cache: GameCache, names: InternalNames, spawns: number[][]): Catalog {
     const { files, music, textures } = cache;
     const listFiles = (ids: Iterable<number>, internal: string[]) =>
         Array.from(ids, (id): FileEntry => [id, "", internal[id] ?? ""]);
+    const npcs = listNpcs(cache, names.npc);
     return {
         version: CATALOG_VERSION,
-        npc: listNpcs(cache, names.npc),
+        npc: npcs,
         scenery: listScenery(cache, names.scenery),
         item: listItems(cache),
         effect: listEffects(cache, names.effect),
+        model: listFiles(files.models.getArchiveIds(), usersOfModels(cache)),
         interface: listFiles(files.interfaces.getArchiveIds(), names.interface),
         sprite: listFiles(files.sprites.getArchiveIds(), names.sprite),
         texture: listFiles(textures.getTextureIds(), []),
@@ -66,7 +83,20 @@ function createCatalog(cache: GameCache, names: InternalNames): Catalog {
         wearable: loadAll(cache.objTypes)
             .filter((type) => slotOf(type) !== -1)
             .map(({ id }) => id),
+        spawns: listSpawns(spawns, new Set(npcs.map(([id]) => id))),
     };
+}
+
+/** Without those of NPCs that aren't in the game's files yet, or that have no model. */
+function listSpawns(rows: number[][], npcs: Set<number>): Catalog["spawns"] {
+    return rows
+        .filter(([npc]) => npcs.has(npc))
+        .flatMap(([npc, ...places]) =>
+            Array.from({ length: places.length / 3 }, (_, i): Catalog["spawns"][number] => {
+                const [x, y, plane] = places.slice(i * 3);
+                return [npc, x, y, plane];
+            }),
+        );
 }
 
 /** All of a kind; those that can't be read are left out. */
@@ -86,11 +116,16 @@ const nameOf = (name: string | undefined) => (isNamed(name) ? name : "");
 function listNpcs({ npcTypes, vars }: GameCache, names: string[]): ModelEntry[] {
     return loadAll(npcTypes).flatMap((type): ModelEntry[] => {
         const shown = type.transforms ? type.transform(vars, npcTypes) : type;
-        return shown?.modelIds
-            ? [[type.id, nameOf(shown.name), names[type.id] ?? "", seqsOfNpc(shown)]]
-            : [];
+        if (!shown?.modelIds) {
+            return [];
+        }
+        const actions = actionsOf(shown).map((action): Action => [action, type.id]);
+        const name = nameOf(shown.name);
+        return [[type.id, name, names[type.id] ?? "", seqsOfNpc(shown), actions]];
     });
 }
+
+const actionsOf = ({ actions }: NpcType | LocType) => (actions ?? []).filter(Boolean);
 
 /** How it stands, walks and runs; the first one is what it does most. */
 function seqsOfNpc(type: NpcType): number[] {
@@ -109,10 +144,19 @@ function seqsOfNpc(type: NpcType): number[] {
 }
 
 function listScenery({ locTypes, vars }: GameCache, names: string[]): ModelEntry[] {
-    return loadAll(locTypes).flatMap((type): ModelEntry[] => {
+    const types = loadAll(locTypes);
+    const outcomes = new Outcomes(types, names);
+    return types.flatMap((type): ModelEntry[] => {
         const shown = type.transforms ? type.transform(vars, locTypes) : type;
-        const seqIds = shown ? distinct([shown.seqId, ...(shown.randomSeqIds ?? [])]) : [];
-        return shown?.models ? [[type.id, nameOf(shown.name), names[type.id] ?? "", seqIds]] : [];
+        if (!shown?.models) {
+            return [];
+        }
+        const seqIds = distinct([shown.seqId, ...(shown.randomSeqIds ?? [])]);
+        const actions = actionsOf(shown).map((action): Action => {
+            const into = outcomes.of(shown, action);
+            return [action, into === shown.id ? type.id : into];
+        });
+        return [[type.id, nameOf(shown.name), names[type.id] ?? "", seqIds, actions]];
     });
 }
 
@@ -132,6 +176,34 @@ function listEffects({ spotAnimTypes }: GameCache, names: string[]): ModelEntry[
         names[id] ?? "",
         distinct([sequenceId]),
     ]);
+}
+
+/** By the number of a model: the first thing with a name that it is of. */
+function usersOfModels({ npcTypes, objTypes, locTypes }: GameCache): string[] {
+    const users: string[] = [];
+    const note = (name: string | undefined, models: readonly (number | undefined)[] = []) => {
+        for (const id of models) {
+            if (id !== undefined && isNamed(name)) {
+                users[id] ??= name;
+            }
+        }
+    };
+    for (const { name, modelIds, chatheadModelIds } of loadAll(npcTypes)) {
+        note(name, modelIds);
+        note(name && `${name}, head`, chatheadModelIds);
+    }
+    for (const item of loadAll(objTypes)) {
+        const { name } = item;
+        note(name, [item.model]);
+        note(name && `${name}, worn`, [item.maleModel, item.maleModel1, item.maleModel2]);
+        note(name && `${name}, worn`, [item.femaleModel, item.femaleModel1, item.femaleModel2]);
+        note(name && `${name}, head`, [item.maleHeadModel, item.maleHeadModel2]);
+        note(name && `${name}, head`, [item.femaleHeadModel, item.femaleHeadModel2]);
+    }
+    for (const { name, models } of loadAll(locTypes)) {
+        note(name, models?.flat());
+    }
+    return users;
 }
 
 /** By name. A few are on several maps, at the same tile. */

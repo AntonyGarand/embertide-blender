@@ -7,7 +7,7 @@ import { movePart, shownPart } from "../PictureStore";
 import { type GameCache, openGameCache } from "../gameCache";
 import { paintInterface } from "../interfaces/paintInterface";
 import { UNITS_PER_TILE } from "../units";
-import { locShape, npcSource, itemSource, spotAnimSource } from "../models";
+import { itemSource, locShape, modelSource, npcSource, spotAnimSource } from "../models";
 import { type InternalNames, loadInternalNames } from "./names";
 
 export const ASSET_KINDS = [
@@ -15,6 +15,7 @@ export const ASSET_KINDS = [
     "scenery",
     "item",
     "effect",
+    "model",
     "interface",
     "sprite",
     "texture",
@@ -101,8 +102,9 @@ function exportParts(
         case "npc":
         case "scenery":
         case "item":
-        case "effect": {
-            const source = modelSource(cache, kind, id, seqIds.length > 0);
+        case "effect":
+        case "model": {
+            const source = sourceOf(cache, kind, id, seqIds.length > 0);
             return source ? exportModel(library, source, seqIds) : [];
         }
         case "interface":
@@ -126,9 +128,9 @@ function exportParts(
     }
 }
 
-function modelSource(
+function sourceOf(
     cache: GameCache,
-    kind: "npc" | "scenery" | "item" | "effect",
+    kind: "npc" | "scenery" | "item" | "effect" | "model",
     id: number,
     isAnimated: boolean,
 ): RigSource | undefined {
@@ -142,6 +144,8 @@ function modelSource(
             return itemSource(cache, id);
         case "effect":
             return spotAnimSource(cache, cache.spotAnimTypes.load(id));
+        case "model":
+            return modelSource(cache, id);
     }
 }
 

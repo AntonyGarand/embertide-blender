@@ -2,10 +2,20 @@
 
 import bpy
 
-from . import drawing, operators, panels, properties, selection, stage_map, updates
+from . import (
+    drawing,
+    interact,
+    operators,
+    panels,
+    populate,
+    properties,
+    selection,
+    stage_map,
+    updates,
+)
 
 MODULES = (properties, updates, drawing, selection)
-CLASSES = (*operators.CLASSES, *panels.CLASSES)
+CLASSES = (*operators.CLASSES, *interact.CLASSES, *populate.CLASSES, *panels.CLASSES)
 
 
 def register():

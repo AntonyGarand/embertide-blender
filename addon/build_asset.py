@@ -50,8 +50,7 @@ def add_asset(context, data: AssetData, name: str) -> list[bpy.types.Object]:
     """Puts it at the 3D cursor, and what is only heard at the current frame."""
     scene = context.scene
     sounds = Sounds(data)
-    materials = Materials(data, frame_rate=scene.render.fps / scene.render.fps_base)
-    meshes = Meshes(data, materials)
+    meshes = Meshes(data, Materials(data))
     rigs = create_rigs(context, data, meshes)
     pictures = Pictures(data)
 

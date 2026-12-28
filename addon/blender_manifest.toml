@@ -1,9 +1,9 @@
 schema_version = "1.0.0"
 
 id = "embertide_blender"
-version = "0.1.0"
-name = "Embertide Recording Import"
-tagline = "Import 3D Replay Recorder recordings of Old School RuneScape"
+version = "0.2.0"
+name = "Embertide for Blender"
+tagline = "Old School RuneScape recordings, models and scenarios"
 maintainer = "Antony Garand"
 type = "add-on"
 website = "https://github.com/AntonyGarand/embertide-blender"

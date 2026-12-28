@@ -3,30 +3,9 @@ import { describe, expect, it } from "vitest";
 import { SeqTiming } from "../exporter/src/SeqTiming";
 import { ClientActor } from "../exporter/src/stage/ClientActor";
 import { findPath, stepTowards } from "../exporter/src/stage/PathFinder";
-import { Terrain } from "../exporter/src/stage/Terrain";
 import { type Attack, type Fighter, hitDelay, rollDamage } from "../exporter/src/stage/combat";
-import { FLIGHTS } from "../exporter/src/stage/weapons";
-
-const OBJECT = 0x100;
-const WALL_EAST = 8;
-const WALL_WEST = 128;
-const WATER = 1;
-
-/** A map of text, with its north at the top: `#` is in the way, `~` is water, `|` has a wall to its east. */
-function terrainOf(rows: string[]): Terrain {
-    const at = (x: number, y: number) => rows[rows.length - 1 - y]?.[x];
-    return new Terrain(
-        { x: 0, y: 0 },
-        {
-            size: rows.length,
-            flags: (x, y) =>
-                (at(x, y) === "#" ? OBJECT : 0) |
-                (at(x, y) === "|" ? WALL_EAST : 0) |
-                (at(x - 1, y) === "|" ? WALL_WEST : 0),
-            texture: (x, y) => (at(x, y) === "~" ? WATER : -1),
-        },
-    );
-}
+import { FLIGHTS } from "../exporter/src/stage/flights";
+import { terrainOf } from "./terrainOf";
 
 const tile = (x: number, y: number) => ({ x, y, plane: 0 });
 const LAND = { size: 1, medium: "land" } as const;
@@ -138,8 +117,7 @@ describe("fights", () => {
         holdsStaff: false,
     });
     const attack = (type: Attack["type"], flight = FLIGHTS.arrow): Attack => ({
-        ...{ type, range: 1, speed: 4, seq: -1, cast: -1, impact: -1, impactHeight: 0 },
-        ...{ maxHit: 20, sound: -1, hitSound: -1 },
+        ...{ type, range: 1, speed: 4, seq: -1, maxHit: 20, sound: -1, hitSound: -1 },
         projectile: { effect: 0, flight },
     });
 

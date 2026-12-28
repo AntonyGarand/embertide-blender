@@ -1,5 +1,7 @@
 """The Blender scene of one area of a recording."""
 
+import math
+
 import bpy
 
 from .keyframes import key_visibility
@@ -25,11 +27,12 @@ MAX_NAME_LENGTH = 60
 class AreaScene:
     """Collects objects by collection. They are only put in the scene when it is done."""
 
-    def __init__(self, area: dict, scene: bpy.types.Scene, label: str):
+    def __init__(self, area: dict, scene: bpy.types.Scene, label: str, frames_per_tick: float = 1):
         """`label` tells it apart from what else is in the file; empty if there is nothing."""
         self.area = area
         self.scene = scene
         self._label = label
+        self._frames_per_tick = frames_per_tick
         self._collections = {}
 
     @classmethod
@@ -41,15 +44,23 @@ class AreaScene:
         # The colours are made to be seen as they are.
         scene.view_settings.view_transform = "Standard"
         result = cls(area, scene, label)
-        scene.frame_start = result.frame(area["firstTick"])
-        scene.frame_end = result.frame(area["lastTick"])
+        result.set_range()
         for event in area["events"]:
             text = event["text"][:MAX_NAME_LENGTH]
-            scene.timeline_markers.new(text, frame=result.frame(event["tick"]))
+            scene.timeline_markers.new(text, frame=result.whole_frame(event["tick"]))
         return result
 
     def frame(self, tick):
-        return tick - self.area["firstTick"] + 1
+        """Can be between two, unless a frame is as long as a tick."""
+        return (tick - self.area["firstTick"]) * self._frames_per_tick + 1
+
+    def whole_frame(self, tick: int) -> int:
+        return round(self.frame(tick))
+
+    def set_range(self) -> None:
+        """Makes the scene last as long as the area."""
+        self.scene.frame_start = self.whole_frame(self.area["firstTick"])
+        self.scene.frame_end = math.floor(self.frame(self.area["lastTick"]))
 
     def add(self, collection: str, name: str, content=None):
         """A new object; without content it is an empty."""

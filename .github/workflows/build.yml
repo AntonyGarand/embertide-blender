@@ -1,0 +1,53 @@
+# Checks every change, and makes a release of every tag like v1.2.3.
+name: Build
+
+on:
+    push:
+        branches: [main]
+        tags: ["v*"]
+    pull_request:
+
+permissions:
+    contents: read
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+            - uses: astral-sh/setup-uv@v10.4.2
+            - run: npm ci
+            - run: npm run check
+            - run: npm test
+            - run: npm run lint
+            - run: npm run build
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: addon
+                  path: dist/*.zip
+                  if-no-files-found: error
+
+    release:
+        if: startsWith(github.ref, 'refs/tags/v')
+        needs: build
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/download-artifact@v8
+              with:
+                  name: addon
+                  path: dist
+            - name: Create the release
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  TAG: ${{ github.ref_name }}
+              run: |
+                  file="dist/embertide_blender-${TAG#v}.zip"
+                  test -f "$file" || { echo "The tag isn't the version in package.json"; exit 1; }
+                  gh release create "$TAG" "$file" --title "$TAG" --generate-notes

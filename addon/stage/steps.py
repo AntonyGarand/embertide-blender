@@ -1,5 +1,7 @@
 """The kinds of steps there are, and what each needs to be told."""
 
+import re
+
 import bpy
 
 from .pieces import loc_of
@@ -30,7 +32,9 @@ KINDS = tuple(
             ("drop", "Drop", "Put an item on the ground", "TRIA_DOWN"),
             ("take", "Take", "Pick up an item that was dropped", "TRIA_UP"),
             ("sound", "Sound", "Play a sound", "SOUND"),
-            ("scenery", "Change Object", "Open a door, or cut a tree", "MESH_CUBE"),
+            ("scenery", "Change Object", "Put something else in its place", "MESH_CUBE"),
+            ("use", "Use", "Open, chop, climb or talk to something or someone", "HAND"),
+            ("talk", "Talk", "Say something in the chat box", "WORDWRAP_ON"),
         )
     )
 )
@@ -88,6 +92,12 @@ ICONS_PRAYER = tuple(
         )
     )
 )
+# What becomes of an object that was used.
+OUTCOMES = (
+    ("STAYS", "Stays", "As it is. A door still opens"),
+    ("CHANGES", "Turns Into", "Something else is in its place"),
+    ("GOES", "Is Gone", "Nothing is in its place"),
+)
 ICONS_SKULL = (("NONE", "None", "", 0), ("WHITE", "White", "", 1), ("RED", "Red", "", 2))
 
 # What to show for each kind, in this order.
@@ -95,7 +105,7 @@ FIELDS = {
     "walk": ("tile", "run", "speed"),
     "attack": ("target", "spell", "times", "damage", "max_hit", "run", "animation", "effect"),
     "say": ("text", "ticks"),
-    "animate": ("animation", "times", "ticks"),
+    "animate": ("animation", "times", "from_frame", "is_frozen", "ticks"),
     "wait": ("ticks",),
     "follow": ("target", "run", "ticks"),
     "wander": ("radius", "ticks"),
@@ -113,6 +123,11 @@ FIELDS = {
     "take": ("item",),
     "sound": ("sound",),
     "scenery": ("piece", "into", "turns", "ticks"),
+    "use": (
+        *("action", "target", "piece", "partner", "outcome", "into", "partner_into", "returns"),
+        *("run", "animation", "ticks"),
+    ),
+    "talk": ("text", "target", "ticks"),
 }
 # What a new one starts with, where that isn't the usual.
 DEFAULTS = {
@@ -121,9 +136,31 @@ DEFAULTS = {
     "wait": {"ticks": 2},
     "follow": {"ticks": 10},
     "wander": {"ticks": 0},
+    "talk": {"ticks": 5},
 }
 NEED_TILE = ("walk", "teleport")
 NEED_TARGET = ("attack", "follow", "face", "projectile")
+
+
+def fields_of(step) -> list[str]:
+    """What there is to set, given what was chosen so far."""
+    hidden = set()
+    if not step.is_free:
+        hidden.add("speed")
+    if step.kind == "face" and step.target:
+        hidden.add("facing")
+    if step.kind == "effect" and not step.at_tile:
+        hidden.add("tile")
+    if step.kind == "use":
+        if step.piece:
+            hidden.add("target")
+        else:
+            hidden |= {"partner", "outcome", "returns"}
+        if not step.piece or step.outcome != "CHANGES":
+            hidden |= {"into", "partner_into"}
+        if not step.partner:
+            hidden.add("partner_into")
+    return [name for name in FIELDS[step.kind] if name not in hidden]
 
 
 def describe_step(step) -> str:
@@ -137,8 +174,11 @@ def describe_step(step) -> str:
             return f"Teleport to {step.tile[0]}, {step.tile[1]}"
         case "attack" | "follow" | "face":
             return f"{label} {target}" if target else label
-        case "say":
+        case "say" | "talk":
             return f'"{step.text}"'
+        case "use":
+            thing = step.piece.name if step.piece else target
+            return f"{step.action or label} {thing}"
         case "wait":
             return f"Wait {step.ticks}"
         case "hit":
@@ -162,6 +202,23 @@ def floor_of(stage, handle) -> int:
         if step.actor == handle and step.kind == "teleport":
             floor = step.tile[2]
     return floor
+
+
+def add_step(scene: bpy.types.Scene, kind: str, actor, **values):
+    """A new one, after the step that is selected."""
+    stage = scene.osrs_stage
+    step = stage.steps.add()
+    step.kind = kind
+    step.actor = actor
+    for name, value in (DEFAULTS.get(kind, {}) | values).items():
+        setattr(step, name, value)
+    index = len(stage.steps) - 1
+    if index > 0:
+        place = min(stage.active_step + 1, index)
+        stage.steps.move(index, place)
+        index = place
+    stage.active_step = index
+    return stage.steps[index]
 
 
 def remove_steps_of(scene: bpy.types.Scene, handle) -> None:
@@ -203,7 +260,7 @@ def _details_of(step, stage_map: StageMap, actors: dict, look_of) -> dict:
                 "times": step.times,
                 "run": step.run,
                 "spell": "" if step.spell == "NONE" else step.spell,
-                "damage": [int(part) for part in step.damage.split() if part.isdigit()],
+                "damage": [int(part) for part in re.findall(r"\d+", step.damage)],
                 "seq": animation,
                 "projectile": effect,
                 "maxHit": step.max_hit,
@@ -211,7 +268,13 @@ def _details_of(step, stage_map: StageMap, actors: dict, look_of) -> dict:
         case "say":
             return {"text": step.text, "ticks": step.ticks}
         case "animate":
-            return {"seq": animation, "times": max(1, step.times), "ticks": step.ticks}
+            return {
+                "seq": animation,
+                "times": max(1, step.times),
+                "ticks": step.ticks,
+                "frame": step.from_frame,
+                "isFrozen": step.is_frozen,
+            }
         case "wait":
             return {"ticks": step.ticks}
         case "follow":
@@ -243,7 +306,33 @@ def _details_of(step, stage_map: StageMap, actors: dict, look_of) -> dict:
             return {"sound": number_of(step.sound)}
         case "scenery":
             return {**_change_of(step, stage_map), "ticks": step.ticks}
+        case "talk":
+            return {"text": step.text, "target": target, "ticks": step.ticks}
+        case "use":
+            return {
+                "action": step.action,
+                "objects": _used_by(step, stage_map),
+                "target": target,
+                "run": step.run,
+                "ticks": step.ticks,
+                "returns": step.returns,
+                "seq": animation,
+            }
     return {}
+
+
+def _used_by(step, stage_map: StageMap) -> list[dict]:
+    """The object, and the other half if it has one."""
+    if not step.piece:
+        return []
+    used = []
+    for piece, into in ((step.piece, step.into), (step.partner, step.partner_into)):
+        if piece:
+            loc = loc_of(stage_map, piece)
+            number = number_of(into) if step.outcome == "CHANGES" else -1
+            stays = step.outcome != "GOES" and number == -1
+            used.append({"loc": loc, "into": loc[0] if stays else number})
+    return used
 
 
 def _change_of(step, stage_map: StageMap) -> dict:

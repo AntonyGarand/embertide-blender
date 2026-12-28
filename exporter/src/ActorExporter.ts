@@ -36,7 +36,7 @@ export class ActorExporter {
             if (!visible.covered || this.context.showsEveryone) {
                 const at = this.placementOf(visible);
                 this.addActor(tick, time, visible, at);
-                this.graphics.addActorGraphic(tick, time, visible, at);
+                this.graphics.addActorGraphics(tick, time, visible, at);
             }
         }
     }

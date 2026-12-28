@@ -7,11 +7,12 @@ from .characters import characters_of, find_character
 from .pieces import find_piece
 from .properties import FIGHT, STANCE
 from .stage_map import has_map
-from .steps import FIELDS, KINDS, STEP_ICONS, describe_step
+from .steps import KINDS, STEP_ICONS, describe_step, fields_of
+from .timing import SECONDS_PER_TICK
 
 # Next to the tab of the catalogue.
 CATEGORY = "RS Scenario"
-SECONDS_PER_TICK = 0.6
+LARGE = 1.3
 # Buttons for the steps that are used most; the others are in a menu.
 COMMON_STEPS = ("walk", "attack", "say", "animate", "wait")
 
@@ -74,6 +75,7 @@ class RUNESCAPE_PT_characters(StageOnlyPanel, bpy.types.Panel):
         operator.kind = "player"
         operator = row.operator("runescape.add_character", text="NPC", icon="ADD")
         operator.kind = "npc"
+        layout.operator("runescape.fill", icon="COMMUNITY")
         handle = find_character(context.object)
         if not handle:
             is_empty = not characters_of(context.scene)
@@ -154,6 +156,8 @@ class RUNESCAPE_PT_moving(CharacterPanel, bpy.types.Panel):
         layout.use_property_split = True
         layout.use_property_decorate = False
         character = find_character(context.object).osrs_character
+        layout.prop(character, "wanders")
+        layout.prop(character, "is_out_of_step")
         layout.prop(character, "medium")
         layout.prop(character, "is_free")
         column = layout.column(align=True)
@@ -186,7 +190,8 @@ class RUNESCAPE_MT_add_step(bpy.types.Menu):
         # Without this, a menu runs operators without asking for a tile.
         self.layout.operator_context = "INVOKE_REGION_WIN"
         for kind, label, _, icon, _ in KINDS:
-            self.layout.operator("runescape.add_step", text=label, icon=icon).kind = kind
+            if kind != "use":
+                self.layout.operator("runescape.add_step", text=label, icon=icon).kind = kind
 
 
 class RUNESCAPE_PT_scenario(StageOnlyPanel, bpy.types.Panel):
@@ -200,6 +205,9 @@ class RUNESCAPE_PT_scenario(StageOnlyPanel, bpy.types.Panel):
             if kind in COMMON_STEPS:
                 row.operator("runescape.add_step", text="", icon=icon).kind = kind
         row.menu("RUNESCAPE_MT_add_step", text="Add")
+        row = layout.row()
+        row.scale_y = LARGE
+        row.operator("runescape.interact", icon="RESTRICT_SELECT_OFF")
 
         row = layout.row()
         row.template_list("RUNESCAPE_UL_steps", "", stage, "steps", stage, "active_step", rows=6)
@@ -234,12 +242,10 @@ class RUNESCAPE_PT_scenario(StageOnlyPanel, bpy.types.Panel):
         layout.prop(step, "kind")
         if step.kind != "scenery":
             layout.prop(step, "actor")
-        for name in FIELDS[step.kind]:
+        for name in fields_of(step):
             if name == "tile":
                 self._draw_tile(layout, step)
-            elif not (name == "speed" and not step.is_free) and not (
-                name == "facing" and step.target
-            ):
+            else:
                 layout.prop(step, name)
         layout.separator()
         layout.prop(step, "start")
@@ -249,8 +255,6 @@ class RUNESCAPE_PT_scenario(StageOnlyPanel, bpy.types.Panel):
         layout.prop(step, "is_free")
 
     def _draw_tile(self, layout, step) -> None:
-        if step.kind == "effect" and not step.at_tile:
-            return
         x, y, plane = step.tile
         floor = f", floor {plane}" if plane else ""
         row = layout.split(factor=0.4)

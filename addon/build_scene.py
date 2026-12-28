@@ -85,7 +85,7 @@ def _build_area(shared: Shared, area: dict, number: int) -> bpy.types.Scene:
     follow = player and view.add_follow_camera(scene, player)
     scene.scene.camera = recorded or follow
     add_soundtrack(
-        scene.scene, area["soundtrack"], shared.sounds, scene.frame, shared.sound_options
+        scene.scene, area["soundtrack"], shared.sounds, scene.whole_frame, shared.sound_options
     )
     scene.finish()
     return scene.scene

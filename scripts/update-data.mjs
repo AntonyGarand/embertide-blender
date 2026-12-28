@@ -1,6 +1,10 @@
-// Downloads what isn't in the game's files on disk: names, and where music plays.
-//   node scripts/update-data.mjs
+// Downloads what isn't in the game's files on disk: names, and where music plays and NPCs are.
+//   node scripts/update-data.mjs [names] [musicAreas] [spawns] [--parsed-osrs <directory>]
 import fs from "fs";
+import path from "path";
+import { parseArgs } from "util";
+
+import { listSpawns } from "./spawns.mjs";
 
 const DIRECTORY = "exporter/data";
 const NAMES_URL = "https://assets.osrs.cloud/gamevals";
@@ -16,6 +20,8 @@ const NAME_KINDS = {
     jingle: "jingle",
 };
 const WIKI_API = "https://oldschool.runescape.wiki/api.php";
+/** What the wiki's pages say, put in lists every day. */
+const PARSED_WIKI = "https://raw.githubusercontent.com/Flipping-Utilities/parsed-osrs/main";
 const PAGES_PER_QUERY = 50;
 const WAIT_MS = 1000;
 
@@ -82,14 +88,25 @@ async function fetchMusicAreas() {
     }));
 }
 
+/** From a copy of parsed-osrs if there is one, which spares a big download. */
+async function fetchSpawns(copy) {
+    const files = ["monsters/all-monsters", "npcs/all-npcs", "templates/map"];
+    const lists = files.map((file) =>
+        copy
+            ? JSON.parse(fs.readFileSync(path.join(copy, "data", `${file}.json`), "utf8"))
+            : fetchJson(`${PARSED_WIKI}/data/${file}.json`),
+    );
+    return listSpawns(...(await Promise.all(lists)));
+}
+
 function write(name, content) {
-    const path = `${DIRECTORY}/${name}.json`;
-    fs.writeFileSync(path, JSON.stringify(content) + "\n");
-    console.log(`${path}: ${Math.round(fs.statSync(path).size / 1024)} KB`);
+    const file = `${DIRECTORY}/${name}.json`;
+    fs.writeFileSync(file, JSON.stringify(content) + "\n");
+    console.log(`${file}: ${Math.round(fs.statSync(file).size / 1024)} KB`);
 }
 
 /** Names by id; empty where there is none. */
-async function fetchNames(kind) {
+async function fetchNamesOf(kind) {
     const names = await fetchJson(`${NAMES_URL}/${kind}`);
     const count = Math.max(...Object.keys(names).map(Number)) + 1;
     return Array.from({ length: count }, (_, id) => names[id] ?? "");
@@ -105,12 +122,26 @@ async function fetchComponentNames() {
     return Array.from(names, (group) => Array.from(group ?? [], (name) => name ?? ""));
 }
 
-const names = Object.entries(NAME_KINDS).map(async ([kind, path]) => [
-    kind,
-    await fetchNames(path),
-]);
-write("names", {
-    ...Object.fromEntries(await Promise.all(names)),
-    component: await fetchComponentNames(),
+async function fetchNames() {
+    const names = Object.entries(NAME_KINDS).map(async ([kind, path]) => [
+        kind,
+        await fetchNamesOf(path),
+    ]);
+    return {
+        ...Object.fromEntries(await Promise.all(names)),
+        component: await fetchComponentNames(),
+    };
+}
+
+const FILES = { names: fetchNames, musicAreas: fetchMusicAreas, spawns: fetchSpawns };
+
+const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: { "parsed-osrs": { type: "string" } },
 });
-write("musicAreas", await fetchMusicAreas());
+for (const name of positionals.length > 0 ? positionals : Object.keys(FILES)) {
+    if (!FILES[name]) {
+        throw new Error(`There is no ${name}, only ${Object.keys(FILES).join(", ")}`);
+    }
+    write(name, await FILES[name](values["parsed-osrs"]));
+}

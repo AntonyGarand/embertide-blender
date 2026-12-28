@@ -3,6 +3,7 @@ import { LocModelType } from "../vendor/rs/config/loctype/LocModelType";
 import type { NpcType } from "../vendor/rs/config/npctype/NpcType";
 import type { SpotAnimType } from "../vendor/rs/config/spotanimtype/SpotAnimType";
 import { Model } from "../vendor/rs/model/Model";
+import type { ModelData } from "../vendor/rs/model/ModelData";
 import { withSeqHandItems } from "../vendor/rs/player/PlayerComposition";
 import type { AppearanceChange } from "../vendor/mapviewer/replay/Recording";
 import type { ColorChanges } from "./MeshStore";
@@ -85,6 +86,22 @@ export function spotAnimSource(cache: GameCache, type: SpotAnimType): RigSource 
         scale: toScale(type.widthScale, type.heightScale),
     };
 }
+
+/** A model by its own number, without what NPCs and others change about it. */
+export function modelSource(cache: GameCache, modelId: number): RigSource {
+    return {
+        key: `model:${modelId}`,
+        name: `Model ${modelId}`,
+        build: () => {
+            const model = cache.models.getModel(modelId);
+            return model && lightPlainly(cache, model);
+        },
+    };
+}
+
+/** The light that models in interfaces have, and most that aren't on the map. */
+export const lightPlainly = ({ textures }: GameCache, model: ModelData): Model =>
+    model.light(textures, 64, 768, -50, -10, -50);
 
 export interface LocShape {
     source: RigSource;

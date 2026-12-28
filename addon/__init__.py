@@ -11,11 +11,12 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import animation_list, area_list, catalog_panel, exporter, stage
+from . import animation_list, area_list, catalog_panel, exporter, recolor, stage
 from .build_scene import build_scenes
 from .preferences import EmbertidePreferences, get_preferences
 from .scene_data import SceneData
 from .soundtrack import SoundOptions
+from .stage.recordings import make_stage
 
 
 class IMPORT_SCENE_OT_embertide(bpy.types.Operator, ImportHelper):
@@ -118,7 +119,7 @@ class IMPORT_SCENE_OT_embertide(bpy.types.Operator, ImportHelper):
                 )
                 data = SceneData.load(output)
                 window.progress_update(0.3)
-                build_scenes(
+                scenes = build_scenes(
                     context,
                     data,
                     game_shading=self.game_shading,
@@ -126,6 +127,8 @@ class IMPORT_SCENE_OT_embertide(bpy.types.Operator, ImportHelper):
                     sound_options=SoundOptions(self.sound_effects, self.music),
                     progress=lambda done: window.progress_update(0.3 + 0.7 * done),
                 )
+                for scene, area in zip(scenes, data.areas, strict=True):
+                    make_stage(scene, data, area)
         except exporter.ExportError as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
@@ -165,11 +168,13 @@ def register():
     bpy.types.TOPBAR_MT_file_import.append(draw_menu_item)
     animation_list.register()
     catalog_panel.register()
+    recolor.register()
     stage.register()
 
 
 def unregister():
     stage.unregister()
+    recolor.unregister()
     catalog_panel.unregister()
     animation_list.unregister()
     bpy.types.TOPBAR_MT_file_import.remove(draw_menu_item)

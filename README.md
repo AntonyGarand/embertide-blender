@@ -11,8 +11,8 @@ which RuneLite already keeps on your computer.
 It also has a catalogue of those files, to import any NPC, object, item, effect,
 interface, texture or sound without a recording.
 
-And it makes scenarios: open any place in the world, put characters in it, and tell them
-what to do. They go about it by the rules of the game, unless you say otherwise.
+And it makes scenarios: open any place in the world, or a recording, put characters in it,
+and tell them what to do. They go about it by the rules of the game, unless you say otherwise.
 
 ## What you get
 
@@ -40,15 +40,16 @@ You need:
 - [Node.js](https://nodejs.org) 20 or newer, which reads the recording and game files
 - RuneLite, started at least once, for the game files
 
-Build the add-on:
+Download `embertide_blender-<version>.zip` from the
+[releases](https://github.com/AntonyGarand/embertide-blender/releases), and drag it into
+Blender, or use _Edit > Preferences > Add-ons > Install from Disk_.
+
+To build it yourself, which leaves it in `dist/`:
 
 ```sh
 npm install
 npm run build
 ```
-
-Then drag `dist/embertide_blender-<version>.zip` into Blender, or use
-_Edit > Preferences > Add-ons > Install from Disk_.
 
 The add-on's preferences have the locations of the game cache and Node.js, in case it
 doesn't find them.
@@ -89,10 +90,15 @@ what is in the game's files.
   they have by themselves, like standing and walking. The others were made for the same
   skeleton, so attacks and deaths are there too. Select what you imported and click one
   under _Animations_ to play it, with its sounds.
+- **Models** are the parts that all of those are made of, with nothing changed about their
+  colours. They have no names, so they are listed by what they are part of.
 - **Interfaces** open as for a new player. Each of their components is an object with the
   name that the game's makers gave it, so parts are easy to move, hide or animate.
 - **Sprites and textures** are flat pictures. All pictures of a set are next to each other.
 - **Sound effects, music and jingles** go to the sequencer, at the current frame.
+
+_Colors_ lists the colours of the model you selected, to replace any of them. It works for all
+that has the game's colours, but characters of a scenario have theirs under _Look_.
 
 The names of most things are those the makers use, like `dragon_attack`. Only NPCs, scenery,
 items and music also have the names players know.
@@ -110,9 +116,25 @@ shows where nobody can walk.
 - Characters walk around what you put there, and through where something was. _Snap to
   Tiles_ puts objects where the game could have them.
 
+**Recordings.** A scene that was recorded has a map as well, so you can add characters to it, and
+use what is there. They can't fight or follow who was recorded, as nothing changes what those
+do. Everything keeps its place in time, so the frame rate only makes all of it faster or slower.
+
 **Characters.** Add a player or an NPC with a click on the tile where they start. Players
 wear and hold what you list. The ring at their feet is their handle: move and turn that to
 have them start elsewhere. Clicking the character selects it.
+
+_Add the NPCs of This Place_ puts them where the game has them, according to the wiki, and lets
+them walk around as they do there.
+
+**Interact.** With a character selected, press _Interact_ and click an object or someone else. You
+get the menu that the game has for it, like _Open_, _Chop down_ or _Talk-to_, and what you choose
+becomes a step: they walk up to it, do it, and it changes. A door opens with its other half, a
+tree leaves a stump, and what is said shows in a dialogue box with the head of who says it.
+
+The game's files have the menus, but not what comes of them, as only its servers know that. The
+add-on tells it from the names of objects, and turns doors it isn't sure about. What it gets
+wrong can be changed in the step: the animation, what the object turns into, and for how long.
 
 **Steps.** Each step is something that a character does: walk, attack, say something, play an
 animation, cast a spell, open a door and so on. By default it starts when their last step
@@ -134,6 +156,8 @@ There is a way out of each of them:
 
 - A step can _Ignore the Rules_: it goes in a straight line, at any speed, and starts at any
   moment.
+- An animation can start at any of its frames, or stop there for a pose.
+- _Out of Step_ keeps characters that stand the same way from moving like one.
 - An attack can have its own damage, animation and projectile. How a character stands,
   walks, blocks and dies can be chosen as well, and so can the colours of their model.
 - _Stand Anywhere_ leaves a handle where you put it. Resize or animate it, and the character
@@ -147,7 +171,8 @@ character, like a light, parent it to their _body_ in the Characters collection.
 
 ## Limits
 
-- Scenarios leave out prayers, potions and special attacks. The game keeps how NPCs fight
+- Scenarios leave out prayers, potions and special attacks. Of weapons with animations or
+  effects of their own, the best known are there; others are used like those of their kind. The game keeps how NPCs fight
   to its servers: their animations and sounds are found by their names, and they only fight
   up close. Choose others under _Fighting_, or give an attack a projectile.
 - Playback in the viewport can be slower than real time on a slow computer. Hiding the
@@ -158,7 +183,7 @@ character, like a light, parent it to their _body_ in the Characters collection.
 - A recording doesn't have the music. It is worked out from where the player was, so it can
   be another track than what they heard.
 - Interfaces lack what the server puts in them. Some are empty without that, like the
-  inventory and the boxes of dialogues, and can't be imported.
+  inventory and the boxes of dialogues, and can't be imported. Scenarios fill those boxes.
 - A recording doesn't tell which style of health bar an actor has, so all are green and
   red. The health bar of a boss is laid out much like the game's, but isn't a copy.
 - The game files have to be about as new as the recording. Models that are missing are
@@ -206,8 +231,10 @@ puts them. It also checks where overlays are on the screen. `--save <directory>`
 the scenes. `test:stage` makes scenarios with the buttons of the add-on, and checks what
 comes of them. Both need the game's files.
 
-`node scripts/update-data.mjs` downloads the names and the areas of the music again, after
-an update of the game. See [exporter/data](exporter/data/README.md).
+`--recording <file.e4d>` adds a check of characters in a recording.
+
+`node scripts/update-data.mjs` downloads the names, the areas of the music and the places of
+NPCs again, after an update of the game. See [exporter/data](exporter/data/README.md).
 
 `out/` is ignored by git, for recordings, scenes and renders.
 
@@ -218,10 +245,12 @@ an update of the game. See [exporter/data](exporter/data/README.md).
 [xrsps-typescript](https://github.com/xrsps/xrsps-typescript), both also BSD 2-Clause: see
 its [README](exporter/vendor/README.md).
 
-Where music plays comes from the [Old School RuneScape Wiki](https://oldschool.runescape.wiki).
-That file, `exporter/data/musicAreas.json`, is under
+Where music plays and where NPCs are comes from the
+[Old School RuneScape Wiki](https://oldschool.runescape.wiki), the latter by way of
+[parsed-osrs](https://github.com/Flipping-Utilities/parsed-osrs). Those files,
+`exporter/data/musicAreas.json` and `spawns.json`, are under
 [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/), which doesn't allow
-commercial use. It is also in the add-on that you build.
+commercial use. They are also in the add-on.
 
 Making scenarios was inspired by [Creator's Kit](https://github.com/ScreteMonge/creators-kit),
 a RuneLite plugin by ScreteMonge.

@@ -1,5 +1,6 @@
 import type { ReplayFrame } from "../vendor/mapviewer/replay/ReplayPlayer";
 import { ActorExporter } from "./ActorExporter";
+import { DialogueBoxes } from "./DialogueBoxes";
 import { AreaMap, areaScenery } from "./AreaMap";
 import type { ArrayRef } from "./BinaryWriter";
 import { GraphicExporter } from "./GraphicExporter";
@@ -30,11 +31,11 @@ export interface AreaData {
     sky: number;
     /** Height of the game's view in pixels, which overlays are measured in. */
     viewHeight: number;
-    /** Pictures at the top of the screen. */
+    /** Pictures at the edges of the screen. */
     screenOverlays: OverlayData[];
     soundtrack: SoundtrackData;
     events: { tick: number; text: string }[];
-    /** What is needed to put more in it; null unless it is of the usual map. */
+    /** What is needed to put more in it; null for a scenario, as that starts from it. */
     map: MapData | null;
 }
 
@@ -56,6 +57,7 @@ export class AreaExporter {
     private readonly graphics: GraphicExporter;
     private readonly actors: ActorExporter;
     private readonly soundtrack: SoundtrackExporter;
+    private readonly dialogues: DialogueBoxes;
     private readonly screenOverlays = new OverlayTrack();
     private readonly camera: number[] = [];
 
@@ -76,6 +78,8 @@ export class AreaExporter {
         this.graphics = new GraphicExporter(context);
         this.actors = new ActorExporter(context, this.graphics, this.overheads);
         this.soundtrack = new SoundtrackExporter(context, parts.music);
+        const { cache, pictures, rigs, dialogues = [] } = shared;
+        this.dialogues = new DialogueBoxes(cache, pictures, rigs, dialogues);
     }
 
     export(name: string): AreaData {
@@ -107,7 +111,7 @@ export class AreaExporter {
             events: recording.events
                 .filter(({ t }) => t >= start && t < end)
                 .map(({ t, text }) => ({ tick: Math.round(t * TICKS_PER_SECOND), text })),
-            map: this.parts.map && !this.parts.events ? writeMap(this.context, locs) : null,
+            map: this.parts.map ? writeMap(this.context, locs) : null,
         };
     }
 
@@ -117,6 +121,7 @@ export class AreaExporter {
         this.graphics.addProjectiles(tick, frame);
         this.addGroundItems(tick, frame);
         this.overheads.addBossBar(this.screenOverlays, tick, frame.time);
+        this.dialogues.addTo(this.screenOverlays, tick);
         this.addCamera(tick, frame.time);
         this.soundtrack.addTick(tick, frame);
     }

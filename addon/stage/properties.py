@@ -17,8 +17,10 @@ from .. import catalog
 from . import updates
 from .characters import find_character
 from .refs import ANIMATION, NOTHING, describe, number_of, reference
-from .steps import HITS, ICONS_PRAYER, ICONS_SKULL, KINDS, SPELLS, STARTS
+from .steps import HITS, ICONS_PRAYER, ICONS_SKULL, KINDS, OUTCOMES, SPELLS, STARTS
 
+# An hour of the game.
+MAX_TICKS = 6000
 # How someone stands and moves, by its name in the exporter.
 STANCE = {
     "idle": "Stand",
@@ -165,6 +167,20 @@ class Character(Motions, bpy.types.PropertyGroup):
         default=True,
         update=_changed,
     )
+    wanders: IntProperty(
+        name="Wanders",
+        description="How many tiles they walk away while they have nothing else to do. "
+        "0 to stay where they are",
+        default=0,
+        min=0,
+        max=50,
+        update=_changed,
+    )
+    is_out_of_step: BoolProperty(
+        name="Out of Step",
+        description="Start somewhere in the animation, so that a crowd doesn't move as one",
+        update=_changed,
+    )
     medium: EnumProperty(
         name="Moves",
         items=(
@@ -206,6 +222,18 @@ class Piece(bpy.types.PropertyGroup):
     turns: IntProperty()
     width: IntProperty(default=1)
     depth: IntProperty(default=1)
+
+
+def _find_actions(step, context, text) -> list[str]:
+    """Those of the menu of what is used."""
+    content = catalog.loaded()
+    if not content:
+        return []
+    if step.piece:
+        entry = content.get("scenery", step.piece.osrs_piece.number)
+    else:
+        entry = step.target and content.get("npc", number_of(step.target.osrs_character.npc))
+    return [action for action, _ in entry.actions] if entry else []
 
 
 class Step(bpy.types.PropertyGroup):
@@ -276,6 +304,18 @@ class Step(bpy.types.PropertyGroup):
         update=_changed,
     )
     times: IntProperty(name="Times", default=1, min=0, max=1000, update=_changed)
+    from_frame: IntProperty(
+        name="From Frame",
+        description="Of the animation; 0 is the first",
+        min=0,
+        max=1000,
+        update=_changed,
+    )
+    is_frozen: BoolProperty(
+        name="Freeze",
+        description="Stay in that frame, for as many ticks as below; 0 for good",
+        update=_changed,
+    )
     text: StringProperty(name="Text", default="Hello!", update=_changed)
     spell: EnumProperty(name="Spell", items=SPELLS, update=_changed)
     damage: StringProperty(
@@ -316,6 +356,32 @@ class Step(bpy.types.PropertyGroup):
         name="Turns", description="Quarter turns, clockwise", min=0, max=3, update=_changed
     )
 
+    action: StringProperty(
+        name="Action",
+        description="What the menu of the game calls it, like Open",
+        search=_find_actions,
+        search_options={"SUGGESTION"},
+        update=_changed,
+    )
+    partner: PointerProperty(
+        name="Other Half",
+        description="Of a double door or a gate, which changes with it",
+        type=bpy.types.Object,
+        poll=_is_piece,
+        update=_changed,
+    )
+    outcome: EnumProperty(name="Then It", items=OUTCOMES, update=_changed)
+    partner_into: reference(
+        "scenery", "partner_into", "Half Into", "What the other half turns into", _changed
+    )
+    returns: IntProperty(
+        name="Back After",
+        description="Game ticks until it is as it was again; 0 for never",
+        min=0,
+        max=1000,
+        update=_changed,
+    )
+
     # When it was, in frames, as the scenario was last played. 0 for never.
     first_frame: IntProperty()
     last_frame: IntProperty()
@@ -350,6 +416,12 @@ class Stage(bpy.types.PropertyGroup):
     y: IntProperty()
     size: IntProperty()
     is_flat: BoolProperty()
+    # What happened there was recorded.
+    is_recording: BoolProperty()
+    # In pixels, of the window it was recorded in.
+    view_height: IntProperty()
+    # That what moves on the map by itself is timed for.
+    frame_rate: FloatProperty(default=50)
     # A list of objects in JSON, each as the game would call it.
     removed: StringProperty(default="[]")
     visible_floor: IntProperty(
@@ -376,7 +448,7 @@ class Stage(bpy.types.PropertyGroup):
         description="Game ticks that the scenario lasts at least, of 0.6 seconds",
         default=10,
         min=1,
-        max=1000,
+        max=MAX_TICKS,
         update=_changed,
     )
     has_sounds: BoolProperty(name="Sound Effects", default=True, update=_changed)

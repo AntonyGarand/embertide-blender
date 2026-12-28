@@ -5,12 +5,17 @@ import { Span, Spans } from "./Spans";
 export interface OverlayData {
     name: string;
     picture: number;
-    /** What it hangs from; heights change while something moves. */
-    at: "head" | "middle" | "screen";
+    /**
+     * What it hangs from; heights change while something moves. On the screen it is the
+     * middle of the upper edge, or of the bottom.
+     */
+    at: "head" | "middle" | "screen" | "bottom";
     /** Height over that, in tiles. */
     above: number;
     /** Where the origin of the picture goes from there, in pixels right and up. */
     offset: [x: number, y: number];
+    /** Height of the screen that it is made for, in pixels, if not that of the area. */
+    viewHeight?: number;
     visible: Span[];
 }
 

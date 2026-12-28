@@ -16,6 +16,8 @@ WALLS = {"north": 0x2, "east": 0x8, "south": 0x20, "west": 0x80}
 BLOCKED = 0x100
 # Of what is kept in the scene.
 HEIGHTS, OBSTACLES, LOCS = "osrs_heights", "osrs_obstacles", "osrs_locs"
+# Of an instance: what it is put together from, in JSON.
+CHUNKS = "osrs_chunks"
 # Numbers for each object of the map: ID, shape, turns, x, y, plane, width and depth.
 LOC_SIZE = 8
 
@@ -44,6 +46,12 @@ class StageMap:
             and 0 <= tile.y - self.y < self.size
             and 0 <= tile.plane < PLANES
         )
+
+    def can_stand(self, tile: Tile) -> bool:
+        """As the map was made."""
+        if not self.contains(tile):
+            return False
+        return not self.obstacles[tile.plane, tile.x - self.x, tile.y - self.y] & BLOCKED
 
     def location(self, tile: Tile, width: int = 1, depth: int = 1) -> Vector:
         """The middle of what is on a tile and those to the north and east of it, on the ground."""
@@ -90,12 +98,18 @@ def store_map(scene: bpy.types.Scene, data: SceneData, source: dict) -> None:
     scene[HEIGHTS] = data.array(source["heights"]).tolist()
     scene[OBSTACLES] = data.array(source["obstacles"]).tolist()
     scene[LOCS] = data.array(source["locs"]).tolist() or [0]
+    scene[CHUNKS] = json.dumps(source["chunks"])
 
 
 def loc_at(scene: bpy.types.Scene, index: int) -> list[int]:
     """An object of the map."""
     first = index * LOC_SIZE
     return list(scene[LOCS][first : first + LOC_SIZE])
+
+
+def locs_of(scene: bpy.types.Scene) -> list[list[int]]:
+    """All of them, with those that were taken out."""
+    return np.array(scene[LOCS]).reshape(-1, LOC_SIZE).tolist() if len(scene[LOCS]) > 1 else []
 
 
 def removed_locs(scene: bpy.types.Scene) -> list[list[int]]:

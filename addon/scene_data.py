@@ -7,7 +7,7 @@ import numpy as np
 
 from .exporter import ExportError
 
-FORMAT_VERSION = 6
+FORMAT_VERSION = 7
 
 
 class LibraryData:

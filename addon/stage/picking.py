@@ -17,6 +17,27 @@ MAX_HITS = 20
 STEP = 0.001
 
 
+class Hit:
+    """A point on the map: where it is, and of what."""
+
+    def __init__(self, location: Vector, thing=None, face: int = -1):
+        self.location = location
+        self.thing = thing
+        self.face = face
+
+    @property
+    def loc(self) -> int:
+        """Number of the map's object; -1 if it is none."""
+        thing = self.thing
+        if thing and self.face != -1 and LOC in thing.data.attributes:
+            return thing.data.attributes[LOC].data[self.face].value
+        while thing:
+            if LOC in thing:
+                return thing[LOC]
+            thing = thing.parent
+        return -1
+
+
 class PickOperator:
     """
     Lets the user point at something in the 3D view. Scripts give it to `execute` as a
@@ -24,6 +45,8 @@ class PickOperator:
     """
 
     hint = "Click on the map"
+    # What the mouse button does when it counts.
+    click = "PRESS"
 
     @classmethod
     def poll(cls, context):
@@ -60,7 +83,7 @@ class PickOperator:
             return {"PASS_THROUGH"}
         if event.type == "MOUSEMOVE":
             drawing.mark(self._point(context, event))
-        elif event.type == "LEFTMOUSE" and event.value == "PRESS":
+        elif event.type == "LEFTMOUSE" and event.value == self.click:
             self._point(context, event)
             if self.is_given:
                 self._stop(context)
@@ -70,6 +93,30 @@ class PickOperator:
     def highest(self, context) -> int:
         """Floor above which there is nothing to point at."""
         return PLANES - 1
+
+    def is_seen(self, context, thing) -> bool:
+        """Whether something can be pointed at, and not only what is behind it."""
+        return find_character(thing) is None
+
+    def find_hit(self, context, origin: Vector, direction: Vector) -> Hit | None:
+        """What is there in the 3D view, on the floors that count."""
+        stage_map, highest = map_of(context.scene), self.highest(context)
+        depsgraph = context.evaluated_depsgraph_get()
+        start = origin
+        for _ in range(MAX_HITS):
+            is_hit, location, _, face, thing, _ = context.scene.ray_cast(
+                depsgraph, start, direction
+            )
+            if not is_hit:
+                break
+            is_high = stage_map.tile_at(location).plane > highest
+            if not is_high and self.is_seen(context, thing.original):
+                return Hit(location, thing.original, face)
+            start = location + direction * STEP
+        if direction.z >= 0:
+            return None
+        # Where the ground would be, for a map without any.
+        return Hit(origin - direction * (origin.z / direction.z))
 
     def _stop(self, context) -> None:
         drawing.mark([])
@@ -84,46 +131,7 @@ class PickOperator:
         view = self._area.spaces.active.region_3d
         origin = view3d_utils.region_2d_to_origin_3d(region, view, mouse)
         direction = view3d_utils.region_2d_to_vector_3d(region, view, mouse)
-        return self.pick(context, find_hit(context, origin, direction, self.highest(context)))
-
-
-class Hit:
-    """A point on the map: where it is, and of what."""
-
-    def __init__(self, location: Vector, thing=None, face: int = -1):
-        self.location = location
-        self.thing = thing
-        self.face = face
-
-    @property
-    def loc(self) -> int:
-        """Number of the map's object; -1 if it is none."""
-        thing = self.thing
-        if thing and self.face != -1 and LOC in thing.data.attributes:
-            return thing.data.attributes[LOC].data[self.face].value
-        while thing:
-            if LOC in thing:
-                return thing[LOC]
-            thing = thing.parent
-        return -1
-
-
-def find_hit(context, origin: Vector, direction: Vector, highest: int) -> Hit | None:
-    """What of the map is there, looking through characters and floors that are too high."""
-    stage_map = map_of(context.scene)
-    depsgraph = context.evaluated_depsgraph_get()
-    start = origin
-    for _ in range(MAX_HITS):
-        is_hit, location, _, face, thing, _ = context.scene.ray_cast(depsgraph, start, direction)
-        if not is_hit:
-            break
-        if not find_character(thing) and stage_map.tile_at(location).plane <= highest:
-            return Hit(location, thing.original, face)
-        start = location + direction * STEP
-    if direction.z >= 0:
-        return None
-    # Where the ground would be, for a map without any.
-    return Hit(origin - direction * (origin.z / direction.z))
+        return self.pick(context, self.find_hit(context, origin, direction))
 
 
 class TileOperator(PickOperator):

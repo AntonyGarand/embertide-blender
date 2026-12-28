@@ -7,23 +7,35 @@ import math
 import sys
 import tempfile
 import traceback
+from concurrent.futures import wait
 from pathlib import Path
 
 import bpy
 from mathutils import Vector
 
-repository, cache, name, blend = sys.argv[sys.argv.index("--") + 1 :]
+repository, cache, name, blend, recording = sys.argv[sys.argv.index("--") + 1 :]
 sys.path.insert(0, repository)
 bpy.ops.preferences.addon_enable(module="addon")
 bpy.context.preferences.addons["addon"].preferences.cache_directory = cache
 
-from addon import catalog  # noqa: E402
-from addon.stage import bake, characters, colors, pieces, scenario  # noqa: E402
-from addon.stage.stage_map import LOC_SIZE, LOCS, map_of  # noqa: E402
+from addon import catalog, recolor  # noqa: E402
+from addon.materials import ALBEDO, SHADED  # noqa: E402
+from addon.meshes import LOC  # noqa: E402
+from addon.stage import (  # noqa: E402
+    bake,
+    characters,
+    colors,
+    pieces,
+    scenario,
+    stage_map,
+    updates,
+)
+from addon.stage.stage_map import LOC_SIZE, LOCS, locs_of, map_of  # noqa: E402
 
 FRAMES_PER_TICK = 30
 GOBLIN, COW = 3029, 2790
 DEAD_TREE, OAK = 1286, 10820
+FENCE_GATE = 1558
 ops = bpy.ops.runescape
 
 
@@ -294,11 +306,223 @@ def check_pieces():
     assert stage_map.tile_at(middle).y == 3222
 
 
+def check_changes():
+    """What can happen to a scene around a scenario that is played."""
+    scene = flat_map()
+    context = bpy.context
+    hero = add("player", 3203, 3203)
+    goblin = add("npc", 3212, 3203, npc=GOBLIN)
+    goblin.osrs_character.hitpoints = 30
+    add_step(hero, "attack", damage="7,0, 12", times=3)
+
+    # A character that gets another name in the meantime is still the same one.
+    play = updates._start(context, scene)
+    hero.name = "Someone Else"
+    play.result.result()
+    updates._put_in_scene(context, scene, play)
+    play.directory.cleanup()
+    assert names_of(hero) and names_of(goblin)
+    hits = [text.split(" ")[1] for text in names_of(goblin) if text.startswith("Hitsplat")]
+    assert sorted(hits) == ["0", "12", "7"], hits
+
+    # An older one doesn't come after a newer one, or into another file.
+    updates._play = older = updates._start(context, scene)
+    update()
+    assert updates._play is None
+    wait([older.result])
+    updates._play = updates._start(context, scene)
+    updates._on_load()
+    assert updates._play is None
+
+    # A copy of the scene is on its own.
+    before = {thing.name for thing in scene.objects}
+    bpy.ops.scene.new(type="FULL_COPY")
+    copy = bpy.context.scene
+    assert copy != scene and copy.osrs_stage.token == scene.osrs_stage.token
+    update()
+    assert copy.osrs_stage.token != scene.osrs_stage.token
+    assert before == {thing.name for thing in scene.objects}
+    assert len(copy.objects) == len(scene.objects)
+    materials = {slot.name for thing in scene.objects for slot in thing.material_slots}
+    assert "" not in materials and len(scene.sequence_editor.strips) > 0
+    copied = {thing.name for thing in copy.objects}
+    bpy.context.window.scene = scene
+    update()
+    assert copied == {thing.name for thing in copy.objects}
+
+    # The speed stays the same at another frame rate.
+    scene.osrs_stage.steps.clear()
+    hero.location = (3.5, 3.5, 0)
+    add_step(hero, "walk", (3213, 3203, 0), run=False)
+    update()
+    whole = [body_at(hero, frame).x for frame in (1, 101, 201)]
+    scene.render.fps = 25
+    update()
+    half = [body_at(hero, frame).x for frame in (1, 51, 101)]
+    assert max(abs(a - b) for a, b in zip(whole, half, strict=True)) < 0.02, (whole, half)
+    scene.render.fps, scene.render.fps_base = 30, 1.001
+    update()
+    step = scene.osrs_stage.steps[0]
+    seconds = (step.last_frame - step.first_frame) / 29.97
+    assert abs(seconds - 6.6) < 0.7, seconds
+
+
+def check_using():
+    """On the real map: doors, trees, people, and those who live there."""
+    scene = new_map(3230, 3250, 80)
+    stage = scene.osrs_stage
+    stage_map = map_of(scene)
+    content = catalog.get(bpy.context)
+    rows = locs_of(scene)
+
+    def find(name: str, action: str, fits=lambda row: True) -> int:
+        def is_it(row) -> bool:
+            entry = content.get("scenery", row[0])
+            return bool(entry) and entry.name == name and action in dict(entry.actions)
+
+        return next(i for i, row in enumerate(rows) if is_it(row) and row[5] == 0 and fits(row))
+
+    hero = add("player", 3222, 3222)
+    assert ops.use(action="Chop down", loc=find("Tree", "Chop down")) == {"FINISHED"}
+    assert stage.steps[0].outcome == "CHANGES" and "tump" in stage.steps[0].into
+    double = find("Gate", "Open", lambda row: row[0] == FENCE_GATE)
+    ops.use(action="Open", loc=double)
+    step = stage.steps[1]
+    assert step.partner and step.partner != step.piece, "both halves"
+    assert step.into and step.partner_into and step.into != step.partner_into
+    ops.use(action="Close", piece=step.piece.name)
+    man = add("npc", 3223, 3220, npc=3106)
+    choose(hero)
+    ops.use(action="Talk-to", target=man.name)
+    assert [step.kind for step in stage.steps] == ["use", "use", "use", "use", "talk"]
+    assert stage.steps[4].actor == man and stage.steps[4].target == hero
+    ops.use(action="Attack", target=man.name)
+    assert stage.steps[3].kind == "use", [step.kind for step in stage.steps]
+    update()
+    assert not stage.messages, stage.messages
+    never = [step.kind for step in stage.steps if not step.first_frame]
+    assert not never, never
+
+    # What someone says is at the bottom of the screen, with their head.
+    screen = {thing.name.split(".")[0] for thing in scene.objects if bake.BAKED in thing}
+    assert {"Dialogue", "Chathead"} <= screen, screen
+
+    # The door is out of the way between opening and closing it.
+    tree, door = stage.steps[0], stage.steps[1]
+    shown = []
+    for frame in (door.last_frame - 1, door.last_frame + 1, stage.steps[2].last_frame + 1):
+        scene.frame_set(frame)
+        shown.append(not door.piece.hide_render)
+    assert shown == [True, False, True], shown
+    scene.frame_set(tree.last_frame + 1)
+    assert tree.piece.hide_render
+
+    # What burns or turns on the map keeps its speed at another frame rate.
+    strips = [
+        strip
+        for thing in scene.objects
+        if thing.animation_data and thing.parent and LOC in thing.parent
+        for track in thing.animation_data.nla_tracks
+        for strip in track.strips
+    ]
+    assert strips and all(abs(strip.scale - 1) < 1e-4 for strip in strips)
+    scene.render.fps = 25
+    stage.steps.clear()
+    choose(hero)
+    assert ops.fill(distance=20, most=25) == {"FINISHED"}
+    people = characters.characters_of(scene)
+    assert len(people) == 27, len(people)
+    assert len({tuple(p.osrs_character.start[:3]) for p in people if p.osrs_character.wanders}) >= 1
+    choose(hero)
+    ops.fill(distance=20, most=10)
+    assert len(characters.characters_of(scene)) == 37, "nobody comes twice"
+    stage.ticks = 40
+    update()
+    assert all(abs(strip.scale - 0.5) < 1e-4 for strip in strips)
+    moved = [p.name for p in people if len(set(zip(*[iter(p["osrs_route"])] * 3, strict=True))) > 1]
+    assert len(moved) > 5, moved
+    assert stage_map.tile_at(hero.location)[:2] == (3222, 3222)
+
+
+def check_models():
+    """What the catalogue has of models without a name, and their colours."""
+    content = catalog.get(bpy.context)
+    [cow] = [entry for entry in content.search("npc", str(COW)) if entry.id == COW]
+    body = next(entry for entry in content.search("model", cow.name) if entry.label == cow.name)
+    assert ops.import_asset(kind="model", number=body.id) == {"FINISHED"}
+    mesh = recolor.find_model(bpy.context)
+    before = {name: recolor._read(mesh, name) for name in (ALBEDO, SHADED)}
+
+    assert ops.list_colors() == {"FINISHED"}
+    items = mesh.osrs_colors
+    assert 1 < len(items) <= recolor.MAX_COLORS, len(items)
+    assert all((recolor._read(mesh, name) == colors).all() for name, colors in before.items())
+    # Two that become the same are still two.
+    items[0].color = items[1].color = (0.1, 0.2, 0.9)
+    albedo, shaded = (recolor._read(mesh, name) for name in (ALBEDO, SHADED))
+    changed = (abs(albedo[:, :3] - (0.1, 0.2, 0.9)) < 0.01).all(axis=1)
+    assert 0 < changed.sum() < len(changed)
+    assert (albedo[~changed] == before[ALBEDO][~changed]).all()
+    assert (shaded[changed][:, 2] >= shaded[changed][:, 0]).all()
+    items[1].color = (0.9, 0.1, 0.1)
+    assert ops.reset_colors() == {"FINISHED"}
+    assert all((recolor._read(mesh, name) == colors).all() for name, colors in before.items())
+
+
+def check_recording():
+    """Characters and steps in a scene that was recorded."""
+    assert bpy.ops.import_scene.embertide(filepath=recording) == {"FINISHED"}
+    recorded = [scene for scene in bpy.data.scenes if stage_map.has_map(scene)]
+    scene = bpy.context.window.scene = max(recorded, key=lambda scene: scene.frame_end)
+    stage = scene.osrs_stage
+    recorded, end = {thing.name for thing in scene.objects}, scene.frame_end
+    strips = len(scene.sequence_editor.strips)
+    place = map_of(scene)
+    [players] = [group for group in scene.collection.children if group.name.startswith("Players")]
+    middle = place.tile_at(players.objects[0].matrix_world.translation)
+    rows = (
+        [stage_map.Tile(middle.x + dx + i, middle.y + dy, middle.plane) for i in range(5)]
+        for dx in range(-6, 3)
+        for dy in range(-6, 7)
+    )
+    # Without anything in the way.
+    first, *_, last = next(
+        row
+        for row in rows
+        if not any(place.obstacles[plane, x - place.x, y - place.y] for x, y, plane in row)
+    )
+    ops.add_character(kind="player", tile=first)
+    hero = bpy.context.object
+    add_step(hero, "walk", last)
+    update()
+    assert not stage.messages, stage.messages
+    assert scene.frame_end == end, "it lasts as long as the recording"
+    assert recorded <= {thing.name for thing in scene.objects}
+    goal = place.location(last)
+    assert is_at(body_at(hero, end), goal.x, goal.y)
+    body = characters.body_of(hero, scene)
+    assert not body.hide_render
+
+    # It keeps in step with the recording.
+    scene.render.fps = 25
+    update()
+    assert is_at(body_at(hero, end), goal.x, goal.y) and scene.frame_end == end
+    hero.select_set(True)
+    ops.remove_character()
+    update()
+    assert recorded == {thing.name for thing in scene.objects}
+    assert strips == len(scene.sequence_editor.strips)
+
+
 CHECKS = {
     "walking": check_walking,
     "fighting": check_fighting,
     "acting": check_acting,
     "pieces": check_pieces,
+    "changes": check_changes,
+    "using": check_using,
+    "models": check_models,
+    "recording": check_recording,
 }
 
 try:

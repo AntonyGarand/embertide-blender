@@ -1,5 +1,5 @@
 // Makes scenarios in Blender and checks how they go. Build the add-on first:
-//   npm run test:stage -- [<check>...] [--cache <directory>] [--blender <program>] [--save <directory>]
+//   npm run test:stage -- [<check>...] [--cache <directory>] [--blender <program>] [--save <directory>] [--recording <file.e4d>]
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -17,9 +17,14 @@ const { values, positionals } = parseArgs({
         blender: { type: "string", default: process.env.BLENDER ?? "blender" },
         // Keeps the scenes as .blend files.
         save: { type: "string", default: "" },
+        // To check that characters can be added to one.
+        recording: { type: "string", default: "" },
     },
 });
-const CHECKS = ["walking", "fighting", "acting", "pieces"];
+const CHECKS = ["walking", "fighting", "acting", "pieces", "changes", "using", "models"];
+if (values.recording) {
+    CHECKS.push("recording");
+}
 const chosen = positionals.length > 0 ? positionals : CHECKS;
 
 const results = await Promise.all(
@@ -33,6 +38,7 @@ const results = await Promise.all(
                     ...["--background", "--factory-startup"],
                     ...["--python", "tests/blender/check_stage.py", "--", process.cwd()],
                     ...[values.cache, check, values.save && path.resolve(values.save)],
+                    values.recording && path.resolve(values.recording),
                 ],
                 { BLENDER_USER_RESOURCES: settings },
             );

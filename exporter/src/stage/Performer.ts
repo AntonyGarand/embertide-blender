@@ -2,7 +2,8 @@ import type { ReplayActor } from "../../vendor/mapviewer/replay/Recording";
 import type { ClientActor } from "./ClientActor";
 import type { Fighter } from "./combat";
 import type { OwnEffect } from "./Stage";
-import type { AttackStep, Character, Tile } from "./scenario";
+import type { Mover } from "./PathFinder";
+import type { AttackStep, Character, Look, Tile } from "./scenario";
 
 /** A step and when it happens, in client ticks. */
 export interface StepTimes {
@@ -16,14 +17,30 @@ export interface Fight {
     step?: AttackStep;
     times?: StepTimes;
     attacks: number;
+    /** Game ticks in a row that they couldn't get any nearer. */
+    stuck: number;
 }
 
 /** Where someone goes, tick after tick. */
 export type Errand = { times: StepTimes } & (
-    | { kind: "route"; tiles: Tile[]; run: boolean }
+    | { kind: "route"; tiles: Tile[]; run: boolean; arrive?: () => void }
+    /** Straight to a tile; only the client knows how far they are. */
+    | { kind: "glide" }
+    /** Until they are next to someone. */
+    | { kind: "meet"; target: Performer; run: boolean; stuck: number; arrive: () => void }
+    /** Something that takes a while, and comes to nothing if they stop. */
+    | { kind: "work" }
     | { kind: "follow"; target: Performer; run: boolean; until: number }
-    | { kind: "wander"; home: Tile; radius: number; goal?: Tile; until: number }
+    | Wander
 );
+
+export interface Wander {
+    kind: "wander";
+    home: Tile;
+    radius: number;
+    goal?: Tile;
+    until: number;
+}
 
 /** What someone looks like, and what follows from it. */
 export interface Body {
@@ -49,7 +66,12 @@ export class Performer {
     fight?: Fight;
     /** Game ticks until they can attack again. */
     cooldown = 0;
-    effect?: OwnEffect;
+    effects: OwnEffect[] = [];
+    /** Client tick until which a step keeps them where they are. */
+    busyUntil = 0;
+    /** What they do for want of anything else. */
+    roaming?: Wander;
+    look: Look;
 
     constructor(
         readonly character: Character,
@@ -60,10 +82,19 @@ export class Performer {
         const { x, y, plane } = character;
         this.tile = this.lastTile = { x, y, plane };
         this.hitpoints = body.fighter.hitpoints;
+        this.look = character.look;
     }
 
     get name(): string {
         return this.character.name;
+    }
+
+    get isNpc(): boolean {
+        return this.body.npcId !== -1;
+    }
+
+    get mover(): Mover {
+        return { size: this.body.size, medium: this.character.medium };
     }
 
     get isThere(): boolean {

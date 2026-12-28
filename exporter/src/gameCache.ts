@@ -44,6 +44,7 @@ export function openGameCache(directory: string, revision = LATEST_REVISION) {
     const npcTypes = factory.getNpcTypeLoader();
     const objTypes = factory.getObjTypeLoader();
     const seqTypes = factory.getSeqTypeLoader();
+    const idkTypes = factory.getIdkTypeLoader();
     const spotAnimTypes = factory.getSpotAnimTypeLoader();
     const models = factory.getModelLoader();
     const textures = factory.getTextureLoader();
@@ -55,6 +56,7 @@ export function openGameCache(directory: string, revision = LATEST_REVISION) {
     const indexOf = (name: keyof typeof IndexType.DAT2) => system.getIndex(IndexType.DAT2[name]);
     const files = {
         store,
+        models: indexOf("models"),
         interfaces: indexOf("interfaces"),
         scripts: indexOf("clientScript"),
         sprites: indexOf("sprites"),
@@ -83,6 +85,7 @@ export function openGameCache(directory: string, revision = LATEST_REVISION) {
         npcTypes,
         objTypes,
         seqTypes,
+        idkTypes,
         spotAnimTypes,
         models,
         textures,
@@ -108,7 +111,7 @@ export function openGameCache(directory: string, revision = LATEST_REVISION) {
         ),
         objModels: new ObjModelLoader(objTypes, models, textures),
         playerModels: new PlayerModelLoader(
-            factory.getIdkTypeLoader(),
+            idkTypes,
             objTypes,
             models,
             textures,

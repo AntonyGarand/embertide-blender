@@ -25,9 +25,11 @@ from .characters import (
     start_matrix,
 )
 from .colors import to_rgb
-from .scenario import name_actors
+from .pieces import find_piece, loc_of, pieces_of
+from .scenario import Part
 from .stage_map import map_of
 from .steps import remove_steps_of
+from .timing import frame_rate_of
 
 LABEL = "Scenario"
 # Of everything that is made anew each time: the token of its scene.
@@ -60,34 +62,37 @@ class StageMovers(Movers):
 
 
 def bake(
-    context, scene: bpy.types.Scene, data: SceneData, starts: dict[bpy.types.Object, Start]
+    context, scene: bpy.types.Scene, data: SceneData, cast: dict[bpy.types.Object, Part]
 ) -> None:
-    """`starts` is where the characters were when the scenario was played."""
+    """`cast` is of when the scenario was played."""
     clear(scene)
-    actors = name_actors(scene)
-    bodies = {actors[handle]: body_of(handle, scene) for handle in starts if handle in actors}
+    bodies = {part.actor: body_of(handle, scene) for handle, part in cast.items()}
     known = {kind: set(getattr(bpy.data, kind)) for kind in DATA}
     known_strips = _strips_of(scene)
 
     [area] = data.areas
-    target = AreaScene(area, scene, LABEL)
+    if scene.osrs_stage.is_recording:
+        # For hitsplats and the like to be as big as those that are there.
+        area["viewHeight"] = scene.osrs_stage.view_height
+    target = AreaScene(area, scene, LABEL, frame_rate_of(scene) / data.ticks_per_second)
     meshes = Meshes(data, Materials(data))
     rigs = create_rigs(context, data, meshes)
     target.add_still(meshes)
     movers = StageMovers(bodies, data, target, rigs, Overlays(data))
     for mover in area["movers"]:
         movers.add(mover)
+    for overlay in area["screenOverlays"]:
+        movers.add_screen_overlay(overlay)
     options = SoundOptions(scene.osrs_stage.has_sounds, scene.osrs_stage.has_music)
-    add_soundtrack(scene, area["soundtrack"], Sounds(data), target.frame, options)
+    add_soundtrack(scene, area["soundtrack"], Sounds(data), target.whole_frame, options)
     target.finish()
 
-    scene.frame_start = target.frame(area["firstTick"])
-    scene.frame_end = target.frame(area["lastTick"])
-    _note_results(scene, data, target)
-    _key_changed_pieces(scene)
-    for handle, start in starts.items():
-        if handle in actors:
-            _place(scene, handle, start)
+    if not scene.osrs_stage.is_recording:
+        target.set_range()
+    _note_results(scene, data, target, cast)
+    _hide_absent_pieces(scene, data.scenario["absences"], target)
+    for handle, part in cast.items():
+        _place(scene, handle, part.start)
 
     new_objects = set(bpy.data.objects) - known["objects"]
     hide_helpers(scene, [*bodies.values(), *new_objects])
@@ -113,9 +118,11 @@ def clear(scene: bpy.types.Scene) -> None:
                 if thing.get(BAKED) != token and len(thing.users_collection) == 1:
                     get_collection(scene).objects.link(thing)
     for thing in scene.objects:
-        action = thing.animation_data and thing.animation_data.action
-        if thing.osrs_piece.is_piece and action and action.get(BAKED) == token:
-            thing.animation_data_clear()
+        keys = thing.animation_data
+        if keys and keys.action and keys.action.get(BAKED) == token and find_piece(thing):
+            keys.action = None
+            if not keys.nla_tracks:
+                thing.animation_data_clear()
             thing.hide_viewport = thing.hide_render = False
     if scene.sequence_editor:
         for strip in _strips_of(scene):
@@ -123,7 +130,25 @@ def clear(scene: bpy.types.Scene) -> None:
                 scene.sequence_editor.strips.remove(strip)
     # Bodies of characters that were deleted.
     baked += [thing for thing in scene.objects if thing.get(BODY) and not find_character(thing)]
-    bpy.data.batch_remove(baked)
+    bpy.data.batch_remove(_without_shared(scene, baked))
+
+
+def _without_shared(scene, baked: list[bpy.types.ID]) -> set[bpy.types.ID]:
+    """Leaves out what something else uses as well, like a copy of the scene."""
+    removed = set(baked)
+    users = bpy.data.user_map(subset=baked)
+    own = {scene, *(thing for thing in scene.objects if thing.get(BODY))}
+    is_shrinking = True
+    while is_shrinking:
+        shared = {
+            block
+            for block in removed
+            if not isinstance(block, bpy.types.Object | bpy.types.Collection)
+            and not users[block] <= removed | own
+        }
+        removed -= shared
+        is_shrinking = bool(shared)
+    return removed
 
 
 def release(scene: bpy.types.Scene, handle) -> None:
@@ -177,20 +202,21 @@ def _place(scene, handle, start: Start) -> None:
         handle.matrix_world = matrix @ Matrix.Diagonal(handle.scale).to_4x4()
 
 
-def _note_results(scene, data: SceneData, target: AreaScene) -> None:
+def _note_results(
+    scene, data: SceneData, target: AreaScene, cast: dict[bpy.types.Object, Part]
+) -> None:
     """Shows how it went where the user made it."""
     stage = scene.osrs_stage
     report = data.scenario
     stage.messages = "\n".join(report["messages"])
     for step, times in zip(stage.steps, report["steps"], strict=False):
         start, end = times["start"], times["end"]
-        step.first_frame = 0 if start is None else target.frame(start)
-        step.last_frame = 0 if end is None else target.frame(end)
-    for handle, name in name_actors(scene).items():
-        result = report["characters"].get(name)
-        if result:
-            handle["osrs_route"] = [value for tile in result["route"] for value in tile] or [0]
-            _offer_colors(handle.osrs_character, result["colors"])
+        step.first_frame = 0 if start is None else target.whole_frame(start)
+        step.last_frame = 0 if end is None else target.whole_frame(end)
+    for handle, part in cast.items():
+        result = report["characters"][part.actor]
+        handle["osrs_route"] = [value for tile in result["route"] for value in tile] or [0]
+        _offer_colors(handle.osrs_character, result["colors"])
 
 
 def _offer_colors(character, colors: list[int]) -> None:
@@ -206,19 +232,21 @@ def _offer_colors(character, colors: list[int]) -> None:
         swap.is_changed = number in changed
 
 
-def _key_changed_pieces(scene) -> None:
-    """Hides objects of the map from when a step puts something else in their place."""
-    pieces = {}
-    for step in scene.osrs_stage.steps:
-        if step.kind == "scenery" and step.piece and step.first_frame:
-            pieces.setdefault(step.piece, []).append(step)
-    for piece, steps in pieces.items():
+def _hide_absent_pieces(scene, absences: list[dict], target: AreaScene) -> None:
+    """Of the map: from when something else is in their place."""
+    stage_map = map_of(scene)
+    spans = {tuple(absence["loc"]): absence["spans"] for absence in absences}
+    for piece in pieces_of(scene):
+        gone = spans.get(tuple(loc_of(stage_map, piece)))
+        if not gone:
+            continue
         shown = []
-        start = scene.frame_start
-        for step in sorted(steps, key=lambda step: step.first_frame):
-            shown.append((start, step.first_frame))
-            start = step.last_frame if step.ticks else scene.frame_end + 1
-        if start <= scene.frame_end:
-            shown.append((start, scene.frame_end + 1))
+        start = target.area["firstTick"]
+        end = target.area["lastTick"] + 1
+        for first, last in gone:
+            shown.append((start, first))
+            start = end if last is None else last
+        shown.append((start, end))
+        frames = [(target.frame(a), target.frame(b)) for a, b in shown if a < b]
         for thing in (piece, *piece.children_recursive):
-            key_visibility(thing, shown)
+            key_visibility(thing, frames)

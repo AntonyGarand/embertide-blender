@@ -1,11 +1,12 @@
 import type { Model } from "../../vendor/rs/model/Model";
-import { ModelData } from "../../vendor/rs/model/ModelData";
 import type { Rectangle } from "../PictureStore";
 import type { GameCache } from "../gameCache";
 import type { Sprite } from "../sprites";
 import { type Component, ModelKind } from "./Component";
 import type { ItemIcons } from "./ItemIcons";
 import { type View, drawModel } from "./drawModel";
+import { lightPlainly } from "../models";
+import { npcHead } from "./heads";
 
 /** Draws the models that are in interfaces. */
 export class ComponentModels {
@@ -39,34 +40,22 @@ export class ComponentModels {
     }
 
     /** That of the player is left out, as there is none. */
-    private modelOf({ modelKind, model, item, itemCount }: Component): Model | undefined {
+    private modelOf(component: Component): Model | undefined {
+        const { modelKind, model, ownModel, item, itemCount } = component;
+        if (ownModel) {
+            return ownModel;
+        }
         switch (modelKind) {
             case ModelKind.ITEM:
                 return item >= 0 ? this.cache.objModels.getModel(item, itemCount) : undefined;
-            case ModelKind.MODEL:
-                return model >= 0 ? this.light(this.cache.models.getModel(model)) : undefined;
+            case ModelKind.MODEL: {
+                const data = model >= 0 ? this.cache.models.getModel(model) : undefined;
+                return data && lightPlainly(this.cache, data);
+            }
             case ModelKind.NPC_HEAD:
-                return model >= 0 ? this.headOf(model) : undefined;
+                return model >= 0 ? npcHead(this.cache, model) : undefined;
             default:
                 return undefined;
         }
-    }
-
-    private headOf(npcId: number): Model | undefined {
-        const { npcTypes, models, vars } = this.cache;
-        const type = npcTypes.load(npcId);
-        const shown = type.transforms ? type.transform(vars, npcTypes) : type;
-        const parts = (shown?.chatheadModelIds ?? []).flatMap((id) => models.getModel(id) ?? []);
-        if (!shown || parts.length === 0) {
-            return undefined;
-        }
-        const head = ModelData.merge(parts, parts.length);
-        shown.recolorFrom?.forEach((from, i) => head.recolor(from, shown.recolorTo[i]));
-        shown.retextureFrom?.forEach((from, i) => head.retexture(from, shown.retextureTo[i]));
-        return this.light(head);
-    }
-
-    private light(model: ModelData | undefined): Model | undefined {
-        return model?.light(this.cache.textures, 64, 768, -50, -10, -50);
     }
 }

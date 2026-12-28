@@ -117,6 +117,8 @@ export interface Pose extends Timed {
     spotAnimId: number;
     spotAnimHeight: number;
     spotAnimStart: number;
+    /** Those it has besides that one, which recordings never do. */
+    otherSpotAnims?: { id: number; height: number; start: number }[];
     /** Client slot; the client draws the lowest one when actors share a tile. */
     slot: number;
     /** Model height, for placing things over the actor's head. */
@@ -234,6 +236,8 @@ export class ReplayActor {
         seqId: number,
         seqFrame: number,
         poseSeqId: number,
+        /** Seconds that a pose which starts now is ahead. */
+        poseLead = 0,
     ): void {
         const state: AnimationState = {
             t,
@@ -243,7 +247,7 @@ export class ReplayActor {
             seqFrame,
             seqFrameStart: t,
             poseSeqId,
-            poseStart: t,
+            poseStart: t - poseLead,
         };
         this.continueAnimation(state);
         const m = this.motion;

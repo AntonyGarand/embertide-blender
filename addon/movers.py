@@ -1,5 +1,7 @@
 """Players, NPCs and everything else that moves or plays animations."""
 
+import math
+
 import numpy as np
 
 from .area_scene import AreaScene
@@ -8,6 +10,9 @@ from .meshes import LOC
 from .overlays import Overlays
 from .rigs import STILL, Rig
 from .scene_data import SceneData
+
+# Of an animation, in ticks: less than a frame of it lasts.
+MOMENT = 0.5
 
 
 class Movers:
@@ -35,7 +40,7 @@ class Movers:
             for thing in dict.fromkeys((skeleton, model)):
                 scene.link(collection, thing)
             skeleton.parent = place
-            scene.show_during(model, [(start, end) for _, start, end, _ in strips])
+            scene.show_during(model, [(start, end) for _, start, end, *_ in strips])
             if rig.armature:
                 self._add_strips(skeleton, rig, strips, "bones_slot")
             if rig.fade_count:
@@ -80,13 +85,18 @@ class Movers:
         track = owner.animation_data_create().nla_tracks.new()
         track.name = "Animations"
         frame = self._scene.frame
-        for seq_id, start, end, offset in strips:
+        for seq_id, start, end, offset, *is_held in strips:
             source = rig.actions[seq_id]
             duration = end - start
-            strip = track.strips.new(source.name, frame(start), source.action)
+            # It can only be made at a whole frame, where nothing else is.
+            strip = track.strips.new(source.name, math.ceil(frame(start)), source.action)
             strip.action_slot = getattr(source, slot_name)
             strip.extrapolation = "NOTHING"
-            if offset + duration <= source.length or seq_id == STILL:
+            if is_held:
+                # As poses don't blend, a stretched moment of one is only that.
+                strip.action_frame_start = offset
+                strip.action_frame_end = offset + MOMENT
+            elif offset + duration <= source.length or seq_id == STILL:
                 # An offset of -1 holds the first pose a tick longer.
                 strip.action_frame_start = offset
                 strip.action_frame_end = offset + duration
@@ -120,7 +130,8 @@ class Movers:
         return anchor
 
     def _add_overlay(self, overlay: dict, anchor=None, reach: float = 0) -> None:
-        thing = self._overlays.add(overlay, self._scene.area["viewHeight"], reach)
+        view_height = overlay.get("viewHeight") or self._scene.area["viewHeight"]
+        thing = self._overlays.add(overlay, view_height, reach)
         thing.parent = anchor
         self._scene.link("Overlays", thing)
         self._scene.show_during(thing, overlay["visible"])

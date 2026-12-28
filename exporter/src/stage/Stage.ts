@@ -11,7 +11,7 @@ import type { MapLoc } from "../AreaMap";
 import type { Area } from "../areas";
 import { TICKS_PER_SECOND, UNITS_PER_TILE } from "../units";
 import type { ClientActor } from "./ClientActor";
-import type { StageMap, Tile } from "./scenario";
+import type { Look, StageMap, Tile } from "./scenario";
 
 /** Client ticks that a hitsplat shows. */
 const HITSPLAT_TICKS = 50;
@@ -31,6 +31,17 @@ export interface OwnEffect {
     height: number;
 }
 
+/** What someone says in the box for that, and for which client ticks. */
+export interface Dialogue {
+    /** Of the actor who says it. */
+    id: string;
+    name: string;
+    look: Look;
+    text: string;
+    start: number;
+    end: number;
+}
+
 /** Someone as they are during one client tick. */
 export interface Appearance {
     client: ClientActor;
@@ -39,7 +50,9 @@ export interface Appearance {
     npcId: number;
     /** Height of the model, in units. */
     height: number;
-    effect?: OwnEffect;
+    effects: OwnEffect[];
+    /** Client ticks that they are ahead in how they stand. */
+    beat: number;
     /** Part of their health that is left while a bar shows it. */
     health?: number;
 }
@@ -49,6 +62,8 @@ const secondsAt = (clientTick: number) => clientTick / TICKS_PER_SECOND;
 /** Writes down what happens in a scenario, as if it had been recorded in the game. */
 export class Stage {
     readonly recording = new Recording();
+    /** What was said in the box for that. */
+    readonly dialogues: Dialogue[] = [];
     private readonly items = new Map<string, { quantity: number; start: number }>();
 
     constructor(map: StageMap) {
@@ -71,13 +86,16 @@ export class Stage {
     }
 
     show(actor: ReplayActor, clientTick: number, appearance: Appearance): void {
-        const { client, plane, npcId, height, effect, health } = appearance;
+        const { client, plane, npcId, height, effects, beat, health } = appearance;
+        const [effect, ...others] = effects;
         const t = secondsAt(clientTick);
         const [x, y] = [client.x / UNITS_PER_TILE, client.y / UNITS_PER_TILE];
         const seqId = client.action?.seq.id ?? NO_ID;
         const { actionFrame, orientation, pose: poseSeqId } = client;
         actor.setPresent(t, true);
-        actor.addMotion(t, SCENE, x, y, plane, orientation, seqId, actionFrame, poseSeqId);
+        const lead = client.isIdle ? secondsAt(beat) : 0;
+        const look = [orientation, seqId, actionFrame, poseSeqId] as const;
+        actor.addMotion(t, SCENE, x, y, plane, ...look, lead);
         const { motion } = actor;
         const pose: Pose = {
             t,
@@ -95,6 +113,10 @@ export class Stage {
             spotAnimId: effect?.id ?? NO_ID,
             spotAnimHeight: effect?.height ?? 0,
             spotAnimStart: secondsAt(effect?.start ?? 0),
+            otherSpotAnims: others.map(({ id, height, start }) => ({
+                ...{ id, height },
+                start: secondsAt(start),
+            })),
             slot: actor.index,
             height,
             healthRatio: health === undefined ? NO_ID : Math.ceil(health * HEALTH_SCALE),
@@ -120,6 +142,10 @@ export class Stage {
             actor: actor.id,
             text,
         });
+    }
+
+    talk(dialogue: Dialogue): void {
+        this.dialogues.push(dialogue);
     }
 
     hit(target: ReplayActor, clientTick: number, amount: number, type: number): void {

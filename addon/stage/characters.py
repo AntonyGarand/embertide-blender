@@ -39,6 +39,14 @@ def find_character(thing) -> bpy.types.Object | None:
     return thing
 
 
+def find_actor(context) -> bpy.types.Object:
+    """The character that is selected, or else the one who did something last."""
+    steps = context.scene.osrs_stage.steps
+    return find_character(context.object) or next(
+        (step.actor for step in reversed(steps) if step.actor), characters_of(context.scene)[0]
+    )
+
+
 def create_character(scene, stage_map: StageMap, name: str, tile: Tile) -> bpy.types.Object:
     handle = bpy.data.objects.new(name, _handle_mesh())
     handle.location = stage_map.location(tile)

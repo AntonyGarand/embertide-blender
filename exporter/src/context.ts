@@ -6,6 +6,7 @@ import type { ColorChanges } from "./MeshStore";
 import type { MoverStore } from "./Mover";
 import type { StillObjects } from "./StillObjects";
 import type { Area } from "./areas";
+import type { Dialogue } from "./stage/Stage";
 import type { GameCache } from "./gameCache";
 
 /** What all areas of a recording share. */
@@ -22,6 +23,8 @@ export interface ExportContext extends Pick<
     showsEveryone?: boolean;
     /** Objects of the map that are there already, by the numbers of their `MapLoc`. */
     drawnLocs?: Set<string>;
+    /** What is said in the box for that. */
+    dialogues?: Dialogue[];
 }
 
 /** What the exporters of one area share. */

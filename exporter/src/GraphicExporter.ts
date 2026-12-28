@@ -68,21 +68,25 @@ export class GraphicExporter {
         }
     }
 
-    /** The graphic an actor has on itself, if any. */
-    addActorGraphic(tick: number, time: number, visible: VisibleActor, at: Placement): void {
-        const { spotAnimId, spotAnimStart, spotAnimHeight } = visible.sample.pose;
-        if (spotAnimId < 0) {
-            return;
+    /** The graphics an actor has on itself, if any. */
+    addActorGraphics(tick: number, time: number, visible: VisibleActor, at: Placement): void {
+        const { pose } = visible.sample;
+        const { spotAnimId, spotAnimHeight, spotAnimStart, otherSpotAnims = [] } = pose;
+        const first = { id: spotAnimId, height: spotAnimHeight, start: spotAnimStart };
+        for (const { id, height, start } of [first, ...otherSpotAnims]) {
+            if (id < 0) {
+                continue;
+            }
+            const graphic: Graphic = {
+                id,
+                key: `${visible.actor.id}:${start}`,
+                collection: "Effects",
+                startFrame: 0,
+                elapsed: time - start,
+                repeats: false,
+            };
+            this.add(tick, graphic, { ...at, z: at.z + height / UNITS_PER_TILE });
         }
-        const graphic: Graphic = {
-            id: spotAnimId,
-            key: `${visible.actor.id}:${spotAnimStart}`,
-            collection: "Effects",
-            startFrame: 0,
-            elapsed: time - spotAnimStart,
-            repeats: false,
-        };
-        this.add(tick, graphic, { ...at, z: at.z + spotAnimHeight / UNITS_PER_TILE });
     }
 
     private add(tick: number, graphic: Graphic, at: Placement): void {

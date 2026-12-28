@@ -29,7 +29,8 @@ const FIRST_SEA = 130;
 const LAST_SEA = 179;
 
 export interface TileFlags {
-    size: number;
+    width: number;
+    depth: number;
     /** What is in the way at a tile from the corner. */
     flags(x: number, y: number, plane: number): number;
     /** Texture of its ground, or -1. */
@@ -43,11 +44,12 @@ export class Terrain {
         private readonly tiles: TileFlags,
     ) {}
 
-    static of(map: AreaMap, { baseX, baseY, sizeX }: Area): Terrain {
+    static of(map: AreaMap, { baseX, baseY, sizeX, sizeY }: Area): Terrain {
         return new Terrain(
             { x: baseX, y: baseY },
             {
-                size: sizeX,
+                width: sizeX,
+                depth: sizeY,
                 flags: (x, y, plane) => map.collision(plane).getFlag(x, y),
                 texture: (x, y, plane) => map.groundTexture(x, y, plane),
             },
@@ -55,9 +57,9 @@ export class Terrain {
     }
 
     contains(x: number, y: number): boolean {
-        const { size } = this.tiles;
+        const { width, depth } = this.tiles;
         const { x: left, y: bottom } = this.corner;
-        return x >= left && y >= bottom && x < left + size && y < bottom + size;
+        return x >= left && y >= bottom && x < left + width && y < bottom + depth;
     }
 
     /** Whether something as big as `size` tiles can move one tile over. */

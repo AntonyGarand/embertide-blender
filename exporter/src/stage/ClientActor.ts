@@ -32,8 +32,19 @@ interface Playing {
     /** Client ticks since it began, and how many it lasts. */
     elapsed: number;
     length: number;
+    /** Tick of the animation that it starts at, and whether it stays there. */
+    from: number;
+    isFrozen: boolean;
     /** Steps it still had to take when it began. */
     stepsLeft: number;
+}
+
+/** What to play, and for how many client ticks. */
+export interface Animation {
+    timing: SeqTiming;
+    length: number;
+    from?: number;
+    isFrozen?: boolean;
 }
 
 interface Glide {
@@ -68,7 +79,7 @@ export class ClientActor {
     private turned = 0;
 
     constructor(
-        public look: ClientLook,
+        private look: ClientLook,
         tile: Tile,
         orientation: number,
     ) {
@@ -79,6 +90,26 @@ export class ClientActor {
 
     get isMoving(): boolean {
         return this.route.length > 0 || this.glide !== undefined;
+    }
+
+    /** Whether they stand, rather than walk or turn. */
+    get isIdle(): boolean {
+        return this.pose === this.look.stance.idle;
+    }
+
+    /** The south-west tile of those that they are over, or nearest to. */
+    tileOn(plane: number): Tile {
+        const half = this.look.size / 2;
+        const tileOf = (middle: number) => Math.round(middle / UNITS_PER_TILE - half);
+        return { x: tileOf(this.x), y: tileOf(this.y), plane };
+    }
+
+    /** They stay on their south-west tile, however big they get. */
+    changeLook(look: ClientLook): void {
+        const growth = ((look.size - this.look.size) / 2) * UNITS_PER_TILE;
+        this.x += growth;
+        this.y += growth;
+        this.look = look;
     }
 
     jumpTo(tile: Tile): void {
@@ -102,12 +133,24 @@ export class ClientActor {
         this.glide = { from, to: tile, elapsed: 0, length: clientTicks, isFast };
     }
 
+    /** Stops on the way to a tile, and goes to one that is near. */
+    stopGliding(tile: Tile): void {
+        this.glide = undefined;
+        const [x, y] = this.middleOf(tile);
+        if (this.x !== x || this.y !== y) {
+            this.route.push({ ...tile, run: false });
+        }
+    }
+
     /** Whether it starts: what matters more isn't interrupted. */
-    animate(seq: SeqType, timing: SeqTiming, length: number): boolean {
-        if (this.action && this.action.seq.forcedPriority > seq.forcedPriority) {
+    animate({ timing, length, from = 0, isFrozen = false }: Animation): boolean {
+        const seq = timing.seqType;
+        const { action } = this;
+        if (action && !action.isFrozen && action.seq.forcedPriority > seq.forcedPriority) {
             return false;
         }
-        this.action = { seq, timing, elapsed: -1, length, stepsLeft: this.route.length };
+        const stepsLeft = this.route.length;
+        this.action = { seq, timing, elapsed: -1, length, from, isFrozen, stepsLeft };
         return true;
     }
 
@@ -137,7 +180,8 @@ export class ClientActor {
             return 0;
         }
         // The client holds the first one for a tick more.
-        const position = Math.max(0, action.elapsed - 1);
+        const played = action.isFrozen ? 0 : Math.max(0, action.elapsed - 1);
+        const position = action.from + played;
         const { length, loopStart } = action.timing;
         const isRepeating = position >= length;
         return action.timing.frameAt(

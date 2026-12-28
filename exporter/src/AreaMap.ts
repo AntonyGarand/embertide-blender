@@ -2,7 +2,7 @@ import type { SceneryTimeline } from "../vendor/mapviewer/replay/SceneryTimeline
 import { getMapSquareId } from "../vendor/rs/map/MapFileIndex";
 import { Model } from "../vendor/rs/model/Model";
 import type { CollisionMap } from "../vendor/rs/scene/CollisionMap";
-import type { RecordedScene } from "../vendor/rs/scene/RecordedScene";
+import type { InstanceChunk, RecordedScene } from "../vendor/rs/scene/RecordedScene";
 import type { Scene } from "../vendor/rs/scene/Scene";
 import type { SceneLoc } from "../vendor/rs/scene/SceneLoc";
 import { LocLoadType } from "../vendor/rs/scene/SceneBuilder";
@@ -56,6 +56,8 @@ export interface AnimatedLoc {
 
 /** The ground and scenery the client had loaded, with tiles counted from the area's corner. */
 export class AreaMap {
+    /** What an instance is put together from; undefined for the usual map. */
+    readonly chunks: InstanceChunk[] | undefined;
     private readonly scene: Scene;
 
     constructor(
@@ -64,6 +66,7 @@ export class AreaMap {
         scenery: RecordedScene,
         loadType = LocLoadType.MODELS,
     ) {
+        this.chunks = scenery.instanceChunks;
         this.scene = cache.sceneBuilder.buildScene(
             area.baseX,
             area.baseY,
@@ -282,7 +285,7 @@ export function areaScenery(timeline: SceneryTimeline, area: Area): RecordedScen
     const { scene } = area;
     const result: RecordedScene = { locs: [], complete: [] };
     const locs = new Set<RecordedScene["locs"][number]>();
-    const chunks = new Map<string, NonNullable<RecordedScene["instanceChunks"]>[number]>();
+    const chunks = new Map<string, InstanceChunk>();
     const areas = new Set<string>();
     let isInstance = false;
     const mapSquare = (tile: number) => Math.floor(tile / MAP_SQUARE_SIZE);

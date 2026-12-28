@@ -30,12 +30,11 @@ def fade_property(index: int) -> str:
 class Materials:
     """Makes each material when it is first used."""
 
-    def __init__(self, data: LibraryData, game_shading: bool | None = None, frame_rate: float = 50):
+    def __init__(self, data: LibraryData, game_shading: bool | None = None):
         """Without `game_shading` it looks the same as what was imported before."""
         look = bpy.data.node_groups.get(LOOK_NAME) if game_shading is None else None
         self._look = look or _create_look(bool(game_shading))
-        # The game's own speeds are per tick.
-        self._ticks_per_frame = data.ticks_per_second / frame_rate
+        self._ticks_per_second = data.ticks_per_second
         self._textures = {texture["id"]: texture for texture in data.textures}
         self._images = {
             texture["id"]: new_image(
@@ -88,8 +87,14 @@ class Materials:
         for axis, speed in enumerate(speeds):
             if speed:
                 driver = slide.inputs["Location"].driver_add("default_value", axis).driver
-                shift = speed * self._ticks_per_frame / TEXTURE_UNITS
-                driver.expression = f"(frame * {shift:.9g}) % 1"
+                # Of whichever scene it is shown in.
+                for name, path in (("rate", "render.fps"), ("base", "render.fps_base")):
+                    variable = driver.variables.new()
+                    variable.name = name
+                    variable.type = "CONTEXT_PROP"
+                    variable.targets[0].data_path = path
+                shift = speed * self._ticks_per_second / TEXTURE_UNITS
+                driver.expression = f"(frame * {shift:.9g} * base / rate) % 1"
         vector = {"Vector": slide.outputs["Vector"]}
         return nodes.add("ShaderNodeTexImage", vector, image=self._images[texture])
 

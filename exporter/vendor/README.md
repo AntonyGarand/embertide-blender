@@ -14,7 +14,8 @@ Changed since:
 - `rs/scene/SceneBuilder.ts`: blocks the right floor tiles on maps that don't start at the
   corner of a map square.
 - `mapviewer/replay/Recording.ts`, `RecordingReader.ts`: also read the icons over
-  heads, the health bar of a boss, the settings that change hitsplats, and sounds.
+  heads, the health bar of a boss, the settings that change hitsplats, and sounds. For
+  scenarios, an actor can have several effects at once, and start in the middle of a pose.
 - `mapviewer/replay/SceneRegion.ts`: tells where a tile of an instance is on the real map.
 - `rs/io/ByteBuffer.ts`: reads numbers of any length, in both of the orders the game has.
 - `rs/compression/Bzip2.ts`, `Gzip.ts`: use `exporter/src/bzip2.ts`, which is faster, and

@@ -9,13 +9,20 @@ from ..build_asset import import_asset
 from ..exporter import ExportError
 from . import updates
 from .bake import release
-from .characters import BODY, body_of, characters_of, create_character, find_character
+from .characters import (
+    BODY,
+    body_of,
+    characters_of,
+    create_character,
+    find_actor,
+    find_character,
+)
 from .make_map import make_map
 from .picking import LocOperator, TileOperator
 from .pieces import find_piece, make_piece, put_piece, snap_piece, take_out
 from .refs import describe
 from .stage_map import Tile, has_map, map_of
-from .steps import DEFAULTS, KINDS, NEED_TARGET, NEED_TILE, floor_of, remove_steps_of
+from .steps import KINDS, NEED_TARGET, NEED_TILE, add_step, floor_of, remove_steps_of
 
 UNDO = {"REGISTER", "UNDO"}
 PLAYER_NAME = "Player"
@@ -296,41 +303,22 @@ class RUNESCAPE_OT_add_step(TileOperator, bpy.types.Operator):
     def highest(self, context) -> int:
         """Nobody can walk to another floor."""
         if self.kind == "walk":
-            return floor_of(context.scene.osrs_stage, _find_actor(context))
+            return floor_of(context.scene.osrs_stage, find_actor(context))
         return super().highest(context)
 
     def execute(self, context):
         scene = context.scene
-        stage = scene.osrs_stage
-        actor = _find_actor(context)
+        actor = find_actor(context)
         with updates.paused():
-            step = stage.steps.add()
-            step.kind = self.kind
-            step.actor = actor
-            for name, value in DEFAULTS.get(self.kind, {}).items():
-                setattr(step, name, value)
+            step = add_step(scene, self.kind, actor)
             if self.kind in NEED_TILE:
                 step.tile = self.tile
             if self.kind in NEED_TARGET:
                 step.target = _nearest_other(scene, actor)
             if self.kind == "scenery":
                 step.piece = find_piece(context.object)
-            index = len(stage.steps) - 1
-            if index > 0:
-                place = min(stage.active_step + 1, index)
-                stage.steps.move(index, place)
-                index = place
-            stage.active_step = index
         updates.request(scene)
         return {"FINISHED"}
-
-
-def _find_actor(context) -> bpy.types.Object:
-    """The character that is selected, or else the one who did something last."""
-    steps = context.scene.osrs_stage.steps
-    return find_character(context.object) or next(
-        (step.actor for step in reversed(steps) if step.actor), characters_of(context.scene)[0]
-    )
 
 
 def _nearest_other(scene, actor):

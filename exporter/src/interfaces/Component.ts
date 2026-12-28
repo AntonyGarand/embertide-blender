@@ -1,5 +1,6 @@
 import type { CacheIndex } from "../../vendor/rs/cache/CacheIndex";
 import { ByteBuffer } from "../../vendor/rs/io/ByteBuffer";
+import type { Model } from "../../vendor/rs/model/Model";
 
 /** What the data of a component starts with, unless it is of the kind before scripts. */
 const NEW_FORMAT = -1;
@@ -74,6 +75,8 @@ export class Component {
 
     modelKind = ModelKind.NONE;
     model = -1;
+    /** Instead of one from the game's files. */
+    ownModel?: Model;
     modelX = 0;
     modelY = 0;
     rotationX = 0;

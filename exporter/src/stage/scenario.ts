@@ -1,3 +1,4 @@
+import type { InstanceChunk } from "../../vendor/rs/scene/RecordedScene";
 import type { MapLoc } from "../AreaMap";
 
 /** What someone made up: who is where, and what they do. */
@@ -25,6 +26,12 @@ export interface StageMap {
     /** Objects that were taken away from the map, and added to it. */
     removed: MapLoc[];
     placed: MapLoc[];
+    /** What was there in a recording, instead of what usually is. */
+    recorded?: {
+        /** Of an instance: the pieces of the map that it is put together from. */
+        chunks: InstanceChunk[] | null;
+        locs: MapLoc[];
+    };
 }
 
 export interface PlayerLook {
@@ -61,6 +68,8 @@ export interface Tile {
     plane: number;
 }
 
+export const isSameTile = (a: Tile, b: Tile) => a.x === b.x && a.y === b.y && a.plane === b.plane;
+
 export interface Character extends Tile {
     id: string;
     name: string;
@@ -72,6 +81,10 @@ export interface Character extends Tile {
     /** Of all combat skills of a player. */
     level: number;
     fightsBack: boolean;
+    /** Tiles from where they are that they walk around in with nothing else to do; 0 to stay. */
+    wanders: number;
+    /** Starts to stand or walk somewhere in the animation, so that a crowd isn't in step. */
+    isOutOfStep: boolean;
     medium: Medium;
     /** In place of what goes with the look. */
     stance: Partial<Stance>;
@@ -113,8 +126,11 @@ type StepDetails =
     | { kind: "wander"; radius: number; ticks: number }
     | { kind: "wait"; ticks: number }
     | { kind: "face"; target: string | null; facing: number }
-    | { kind: "animate"; seq: number; times: number; ticks: number }
+    | AnimateStep
     | { kind: "say"; text: string; ticks: number }
+    /** Says something in the box for that, instead of over their head. */
+    | { kind: "talk"; text: string; target: string; ticks: number }
+    | UseStep
     | AttackStep
     | { kind: "hit"; amount: number; type: number }
     | { kind: "die" }
@@ -130,12 +146,49 @@ type StepDetails =
     | { kind: "take"; item: number };
 
 /** Something of the map that goes, comes, or turns into something else. */
-export interface SceneryStep {
-    kind: "scenery";
+export interface MapChange {
     before: MapLoc | null;
     after: MapLoc | null;
+}
+
+export interface SceneryStep extends MapChange {
+    kind: "scenery";
     /** After which it is as it was again; 0 to stay. */
     ticks: number;
+}
+
+export interface AnimateStep {
+    kind: "animate";
+    seq: number;
+    times: number;
+    ticks: number;
+    /** Frame of the animation to start at, and whether to stay there. */
+    frame: number;
+    isFrozen: boolean;
+}
+
+/** Goes to something, or someone, and does what the game offers there. */
+export interface UseStep {
+    kind: "use";
+    /** Of the menu, like "Open". */
+    action: string;
+    /** An object of the map, and the other half of what it is a part of, like a gate. */
+    objects: UsedObject[];
+    /** Someone, if it isn't an object. */
+    target: string;
+    run: boolean;
+    /** How long it takes; 0 for the usual. */
+    ticks: number;
+    /** After which the object is as it was again; 0 to stay. */
+    returns: number;
+    /** -1 for what goes with the action. */
+    seq: number;
+}
+
+export interface UsedObject {
+    loc: MapLoc;
+    /** What it turns into: the same to stay as it is, or -1 to be gone. */
+    into: number;
 }
 
 export interface AttackStep {

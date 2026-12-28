@@ -2,17 +2,9 @@ import type { GameCache } from "../gameCache";
 import { shownNpc } from "../models";
 import { WEAPON_SLOT, wornItems } from "./playerLook";
 import type { AttackStep, Character, Look } from "./scenario";
-import {
-    ATTACK_TYPES,
-    type AttackType,
-    FLIGHTS,
-    type Flight,
-    PARAM,
-    SPELLS,
-    SPELL_RANGE,
-    SPELL_SPEED,
-    weaponOf,
-} from "./weapons";
+import { FLIGHTS, type Flight } from "./flights";
+import { CAST_HEIGHT, type OwnGraphic, SPELLS, SPELL_RANGE, SPELL_SPEED } from "./spells";
+import { ATTACK_TYPES, type AttackType, PARAM, STAFF_CATEGORY, weaponOf } from "./weapons";
 
 /** Combat levels of an NPC, in the order of its file. */
 const STAT = { attack: 0, defence: 1, strength: 2, hitpoints: 3, ranged: 4, magic: 5 } as const;
@@ -37,6 +29,10 @@ export interface Fighter {
     death: number;
     sounds: { attack: number; hit: number; block: number; death: number };
     projectile?: { effect: number; flight: Flight };
+    cast?: OwnGraphic;
+    impact?: OwnGraphic;
+    /** What a staff with a spell of its own hits for, over a third of one's level. */
+    power?: number;
     holdsStaff: boolean;
 }
 
@@ -46,10 +42,10 @@ export interface Attack {
     range: number;
     speed: number;
     seq: number;
-    cast: number;
+    /** On who attacks, on its way, and on whom it hits. */
+    cast?: OwnGraphic;
     projectile?: { effect: number; flight: Flight };
-    impact: number;
-    impactHeight: number;
+    impact?: OwnGraphic;
     maxHit: number;
     /** Of the attack itself, and of what it does to its target. */
     sound: number;
@@ -87,6 +83,7 @@ export function fighterOf(
     const items = [...wornItems(cache, look.player).values()];
     const held = wornItems(cache, look.player).get(WEAPON_SLOT);
     const weapon = weaponOf(held);
+    const { projectile, cast, impact, power } = weapon;
     const bonus = (param: number) =>
         items.reduce((sum, item) => sum + numberOf(item.params?.get(param)), 0);
     const range = numberOf(held?.params?.get(PARAM.range)) || 1;
@@ -108,13 +105,12 @@ export function fighterOf(
             attack: weapon.sound,
             ...withoutNothing(sounds),
         },
-        projectile: weapon.projectile,
-        holdsStaff: weapon === weaponOf(cache.objTypes.load(PLAIN_STAFF)),
+        ...{ projectile, cast, impact, power },
+        holdsStaff: held?.category === STAFF_CATEGORY,
     };
 }
 
 const NOTHING = -1;
-const PLAIN_STAFF = 1379;
 const HUMAN_DEATH = 836;
 const HUMAN_SOUNDS = {
     male: { hit: 513, block: 511, death: 512 },
@@ -141,20 +137,18 @@ export function planAttack(fighter: Fighter, step: AttackStep | undefined): Atta
               range: SPELL_RANGE,
               speed: SPELL_SPEED,
               seq: fighter.holdsStaff ? spell.seqWithStaff : spell.seq,
-              cast: spell.cast,
+              cast: graphicOf(spell.cast, CAST_HEIGHT),
               projectile:
                   spell.projectile === NOTHING
                       ? undefined
                       : { effect: spell.projectile, flight: FLIGHTS.magic },
-              impact: spell.impact,
-              impactHeight: spell.impactHeight,
+              impact: graphicOf(spell.impact, spell.impactHeight),
               maxHit: spell.maxHit,
               sound: spell.sound,
               hitSound: spell.hitSound,
           }
         : {
               ...fighter,
-              ...{ cast: NOTHING, impact: NOTHING, impactHeight: 0 },
               maxHit: maxHitOf(fighter),
               sound: fighter.sounds.attack,
               hitSound: NOTHING,
@@ -173,12 +167,18 @@ export function planAttack(fighter: Fighter, step: AttackStep | undefined): Atta
     return plan;
 }
 
+const graphicOf = (effect: number, height: number): OwnGraphic | undefined =>
+    effect === NOTHING ? undefined : { effect, height };
+
 const LONG_TYPES: AttackType[] = ["ranged", "magic"];
 
+/** Of magic that comes from no staff or spell that is known. */
+const USUAL_POWER = -5;
+
 /** The most that a fighter can hit for with what they wear, without potions or prayers. */
-function maxHitOf({ type, levels, bonus, projectile, isNpc }: Fighter): number {
+function maxHitOf({ type, levels, bonus, projectile, isNpc, power }: Fighter): number {
     if (type === "magic") {
-        return Math.max(1, Math.floor(levels.magic / 3) - 5);
+        return Math.max(1, Math.floor(levels.magic / 3) + (power ?? USUAL_POWER));
     }
     const isRanged = type === "ranged";
     let strength = bonus(isRanged ? PARAM.rangedStrength : PARAM.strength);

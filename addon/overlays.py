@@ -10,6 +10,9 @@ LOOK_NAME = "OSRS Overlay"
 SIZE_NODE = "Overlay Size"
 # How close to the camera pictures on the screen are.
 SCREEN_DISTANCE = 1.0
+# Where an overlay is, and what the group calls that.
+BOTTOM = "bottom"
+AT_BOTTOM = "At Bottom"
 
 
 class Overlays:
@@ -20,7 +23,7 @@ class Overlays:
 
     def __init__(self, data: SceneData):
         self._pictures = Pictures(data)
-        self._look = data.pictures and (bpy.data.node_groups.get(LOOK_NAME) or _create_look())
+        self._look = data.pictures and _get_look()
 
     def add(self, overlay: dict, view_height: int, reach: float = 0):
         """An object that isn't in a scene yet."""
@@ -34,7 +37,8 @@ class Overlays:
             "Offset": (*overlay["offset"], 0),
             "Reach": reach,
             "View Height": view_height,
-            "On Screen": overlay["at"] == "screen",
+            "On Screen": overlay["at"] in ("screen", BOTTOM),
+            AT_BOTTOM: overlay["at"] == BOTTOM,
         }
         for item in self._look.interface.items_tree:
             if item.name in values:
@@ -50,6 +54,15 @@ def _set_input(modifier, identifier: str, value) -> None:
         modifier[identifier] = value
 
 
+def _get_look():
+    """The one that is there, unless it is from before it had all of this."""
+    look = bpy.data.node_groups.get(LOOK_NAME)
+    if look and AT_BOTTOM not in look.interface.items_tree:
+        look.name = f"{LOOK_NAME} (old)"
+        look = None
+    return look or _create_look()
+
+
 def _create_look():
     """
     The group every overlay uses. It works in the space of the object, where the origin is
@@ -63,6 +76,7 @@ def _create_look():
         ("Reach", "Float", "How far to bring it to the camera, so that nothing hides it"),
         ("View Height", "Float", "Height of the game's view, in pixels"),
         ("On Screen", "Bool", "Stay at the top of the screen"),
+        (AT_BOTTOM, "Bool", "And at its bottom instead"),
     ):
         socket_type = f"NodeSocket{kind}"
         tree.interface.new_socket(
@@ -98,16 +112,20 @@ def _create_look():
     # Along the line of sight, so that it stays where it is on the screen.
     distance = vector_math("LENGTH", location)
     part = nodes.math("MINIMUM", nodes.math("DIVIDE", inputs["Reach"], distance), 0.8)
-    top = nodes.add(
+    side = nodes.math("SUBTRACT", 1.0, nodes.math("MULTIPLY", inputs[AT_BOTTOM], 2.0))
+    edge = nodes.add(
         "ShaderNodeCombineXYZ",
-        {"Y": nodes.math("MULTIPLY", half_view, SCREEN_DISTANCE), "Z": -SCREEN_DISTANCE},
+        {
+            "Y": nodes.math("MULTIPLY", nodes.math("MULTIPLY", half_view, side), SCREEN_DISTANCE),
+            "Z": -SCREEN_DISTANCE,
+        },
     )
     place = nodes.add(
         "GeometryNodeSwitch",
         {
             "Switch": inputs["On Screen"],
             "False": scaled(location, part),
-            "True": vector_math("ADD", location, as_camera(top.outputs[0])),
+            "True": vector_math("ADD", location, as_camera(edge.outputs[0])),
         },
         input_type="VECTOR",
     ).outputs[0]
