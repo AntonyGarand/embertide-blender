@@ -34,7 +34,7 @@ export function readHitsplats(configs: CacheIndex): Map<number, HitsplatType> {
             text: "",
             textOffset: 0,
         };
-        for (let opcode; (opcode = data.readUnsignedByte()) !== 0; ) {
+        for (let opcode; (opcode = data.readUnsignedByte()) !== 0;) {
             switch (opcode) {
                 case 1:
                     type.font = readId(data);
@@ -92,7 +92,7 @@ export function readHitsplats(configs: CacheIndex): Map<number, HitsplatType> {
 export function readHealthBars(configs: CacheIndex): Map<number, HealthBarType> {
     return readAll(configs, HEALTH_BARS, (data) => {
         const type: HealthBarType = { front: -1, back: -1 };
-        for (let opcode; (opcode = data.readUnsignedByte()) !== 0; ) {
+        for (let opcode; (opcode = data.readUnsignedByte()) !== 0;) {
             switch (opcode) {
                 case 1:
                 case 5:
@@ -170,7 +170,7 @@ function readId(data: ByteBuffer): number {
 
 function readText(data: ByteBuffer): string {
     let text = "";
-    for (let code; (code = data.readUnsignedByte()) !== 0; ) {
+    for (let code; (code = data.readUnsignedByte()) !== 0;) {
         text += String.fromCharCode(code);
     }
     return text;

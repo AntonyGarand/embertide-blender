@@ -5,12 +5,16 @@ import { StripTrack } from "../exporter/src/StripTrack";
 
 function timingOf(starts: number[], length: number, loopStart = 0): SeqTiming {
     return {
+        seqId: 7,
         starts,
         length,
         loopStart,
-        frameCount: starts.length,
-        frameAt: (tick) => Math.max(0, starts.findLastIndex((start) => start <= tick)),
-    };
+        frameAt: (tick: number) =>
+            Math.max(
+                0,
+                starts.findLastIndex((start) => start <= tick),
+            ),
+    } as SeqTiming;
 }
 
 /** What Blender shows: repeats a strip that is longer than its animation. */
@@ -24,7 +28,7 @@ function playBack(track: StripTrack, timing: SeqTiming): number[] {
 
 function record(frames: number[], timing: SeqTiming): StripTrack {
     const track = new StripTrack();
-    frames.forEach((frame, tick) => track.show(tick, 0, 7, frame, timing));
+    frames.forEach((frame, tick) => track.show(tick, 0, frame, timing));
     return track;
 }
 
@@ -55,11 +59,11 @@ describe("StripTrack", () => {
 
     it("starts a new strip for another animation, another rig, and after a gap", () => {
         const track = new StripTrack();
-        track.show(0, 0, -1, 0);
-        track.show(1, 0, -1, 0);
-        track.show(2, 1, -1, 0);
-        track.show(9, 1, -1, 0);
-        track.show(10, 1, 7, 0, timing);
+        track.show(0, 0, 0);
+        track.show(1, 0, 0);
+        track.show(2, 1, 0);
+        track.show(9, 1, 0);
+        track.show(10, 1, 0, timing);
         expect(track.strips.map(([rig, seqId, start, end]) => [rig, seqId, start, end])).toEqual([
             [0, -1, 0, 2],
             [1, -1, 2, 3],

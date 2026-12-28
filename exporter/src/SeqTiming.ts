@@ -7,7 +7,7 @@ export class SeqTiming {
     /** Tick a repeating animation goes back to. */
     readonly loopStart: number;
 
-    constructor(seqType: SeqType) {
+    constructor(readonly seqType: SeqType) {
         const skeletal = seqType.isSkeletalSeq();
         const count = skeletal
             ? Math.max(0, seqType.getSkeletalDuration())
@@ -20,6 +20,11 @@ export class SeqTiming {
         this.length = time;
         const { frameStep } = seqType;
         this.loopStart = frameStep > 0 && frameStep <= count ? this.starts[count - frameStep] : 0;
+    }
+
+    /** Id of the animation. */
+    get seqId(): number {
+        return this.seqType.id;
     }
 
     get frameCount(): number {

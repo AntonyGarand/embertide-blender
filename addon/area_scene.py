@@ -1,0 +1,86 @@
+"""The Blender scene of one area of a recording."""
+
+import bpy
+
+from .keyframes import key_visibility
+
+# In the order of the outliner, with the colour of each.
+COLLECTIONS = {
+    "Ground": "COLOR_04",
+    "Scenery": "COLOR_04",
+    "Animated scenery": "COLOR_04",
+    "Changing scenery": "COLOR_04",
+    "Players": "COLOR_05",
+    "NPCs": "COLOR_05",
+    "Projectiles": "COLOR_01",
+    "Effects": "COLOR_01",
+    "Ground items": "COLOR_03",
+    "Overlays": "COLOR_06",
+    "Cameras and lights": "NONE",
+}
+MAX_NAME_LENGTH = 60
+
+
+class AreaScene:
+    """Collects objects by collection. They are only put in the scene when it is done."""
+
+    def __init__(self, area: dict, name: str, label: str, ticks_per_second: int):
+        """`label` tells it apart from the other areas; empty if there are none."""
+        self.area = area
+        self.scene = scene = bpy.data.scenes.new(name[:MAX_NAME_LENGTH])
+        # A frame is a client tick, so nothing the game showed falls between two.
+        scene.render.fps = ticks_per_second
+        scene.frame_start = self.frame(area["firstTick"])
+        scene.frame_end = self.frame(area["lastTick"])
+        # The colours are made to be seen as they are.
+        scene.view_settings.view_transform = "Standard"
+        for event in area["events"]:
+            text = event["text"][:MAX_NAME_LENGTH]
+            scene.timeline_markers.new(text, frame=self.frame(event["tick"]))
+        self._label = label
+        self._collections = {}
+
+    def frame(self, tick):
+        return tick - self.area["firstTick"] + 1
+
+    def add(self, collection: str, name: str, content=None):
+        """A new object; without content it is an empty."""
+        thing = bpy.data.objects.new(name, content)
+        self.link(collection, thing)
+        return thing
+
+    def link(self, collection: str, thing) -> None:
+        self._get_collection(collection).objects.link(thing)
+
+    def labelled(self, name: str) -> str:
+        """A name for what every area has one of."""
+        return f"{name} ({self._label})" if self._label else name
+
+    def _get_collection(self, name: str):
+        if name not in self._collections:
+            self._collections[name] = bpy.data.collections.new(self.labelled(name))
+        return self._collections[name]
+
+    def show_during(self, thing, spans: list) -> None:
+        """Hides an object outside of spans of ticks, which are in order."""
+        merged = []
+        for start, end in spans:
+            if merged and merged[-1][1] == start:
+                merged[-1][1] = end
+            else:
+                merged.append([start, end])
+        if merged != [[self.area["firstTick"], self.area["lastTick"] + 1]]:
+            frames = [(self.frame(start), self.frame(end)) for start, end in merged]
+            key_visibility(thing, frames)
+
+    def finish(self) -> None:
+        for name, color in COLLECTIONS.items():
+            floors = sorted(key for key in self._collections if key.startswith(f"{name}, "))
+            if name not in self._collections and not floors:
+                continue
+            collection = self._get_collection(name)
+            collection.color_tag = color
+            for floor in floors:
+                self._collections[floor].color_tag = color
+                collection.children.link(self._collections[floor])
+            self.scene.collection.children.link(collection)

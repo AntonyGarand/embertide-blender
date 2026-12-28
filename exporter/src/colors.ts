@@ -17,9 +17,7 @@ export function hslToRgb(hsl: number): Rgb {
     const channel = (value: number) => {
         const tinted = 2 * saturation * Math.min(value, 1) + 1 - saturation;
         const lit =
-            lightness < 0.5
-                ? lightness * tinted
-                : (1 - lightness) * tinted + 2 * lightness - 1;
+            lightness < 0.5 ? lightness * tinted : (1 - lightness) * tinted + 2 * lightness - 1;
         return Math.round(255 * Math.max(0, Math.min(1, lit)));
     };
     return [channel(pure[0]), channel(pure[1]), channel(pure[2])];

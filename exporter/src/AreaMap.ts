@@ -9,30 +9,31 @@ import type { Entity } from "../vendor/rs/scene/entity/Entity";
 import { getIdFromTag } from "../vendor/rs/scene/entity/EntityTag";
 import { LocEntity } from "../vendor/rs/scene/entity/LocEntity";
 import { INVALID_HSL_COLOR } from "../vendor/rs/util/ColorUtil";
-import type { MeshSource, MeshStore } from "./MeshStore";
+import type { MeshSource } from "./MeshStore";
 import type { Area } from "./areas";
 import type { GameCache } from "./gameCache";
 import { LocGround, locName } from "./models";
+import { UNITS_PER_TILE } from "./units";
 
-const UNITS_PER_TILE = 128;
 const MAP_SQUARE_SIZE = 64;
 const LEVELS = 4;
 /** Tile flag, on level 1: what is on level 1 here belongs to level 0, as on a bridge. */
 const BRIDGE = 2;
 
-/** A mesh that never moves. */
-export interface MapObject {
+type Location = [x: number, y: number, z: number];
+
+/** An object of the map that keeps still. */
+export interface StillLoc {
     name: string;
-    mesh: number;
-    location: number[];
-    /** Level of the map, or -1 for the ground itself. */
+    model: Model;
+    location: Location;
     level: number;
 }
 
 /** An object of the map that is always moving. */
 export interface AnimatedLoc {
     entity: LocEntity;
-    location: [number, number, number];
+    location: Location;
 }
 
 /** The ground and scenery the client had loaded, with tiles counted from the area's corner. */
@@ -102,13 +103,11 @@ export class AreaMap {
         };
     }
 
-    writeGround(meshes: MeshStore): MapObject[] {
+    ground(): { level: number; model: MeshSource }[] {
         return Array.from({ length: LEVELS }, (_, level) => ({
-            name: level === 0 ? "Ground" : `Ground, floor ${level}`,
-            mesh: meshes.add(`Ground ${level}`, this.collectGround(level), { smoothColors: true }),
-            location: [0, 0, 0],
-            level: -1,
-        })).filter(({ mesh }) => mesh !== -1);
+            level,
+            model: this.collectGround(level),
+        }));
     }
 
     /** One mesh of all tiles of a level, sharing vertices so that it shades smoothly. */
@@ -124,11 +123,7 @@ export class AreaMap {
 
         for (const tile of this.tiles(level)) {
             for (const { vertices } of tile.tileModel?.faces ?? []) {
-                if (
-                    vertices.some(
-                        (v) => v.hsl === INVALID_HSL_COLOR && v.textureId === -1,
-                    )
-                ) {
+                if (vertices.some((v) => v.hsl === INVALID_HSL_COLOR && v.textureId === -1)) {
                     continue;
                 }
                 vertices.forEach((v, corner) => {
@@ -167,11 +162,9 @@ export class AreaMap {
         };
     }
 
-    /** Scenery that keeps still, and what is always moving. */
-    writeScenery(meshes: MeshStore): { objects: MapObject[]; animated: AnimatedLoc[] } {
-        const objects: MapObject[] = [];
+    scenery(): { objects: StillLoc[]; animated: AnimatedLoc[] } {
+        const objects: StillLoc[] = [];
         const animated: AnimatedLoc[] = [];
-        const meshIds = new Map<Entity, number>();
 
         const place = (
             entity: Entity | undefined,
@@ -180,7 +173,7 @@ export class AreaMap {
             offsetX = 0,
             offsetY = 0,
         ) => {
-            const location: [number, number, number] = [
+            const location: Location = [
                 (loc.x + offsetX) / UNITS_PER_TILE,
                 (loc.y + offsetY) / UNITS_PER_TILE,
                 -loc.height / UNITS_PER_TILE,
@@ -189,14 +182,7 @@ export class AreaMap {
                 animated.push({ entity, location });
             } else if (entity instanceof Model) {
                 const name = locName(this.cache, getIdFromTag(loc.tag));
-                let mesh = meshIds.get(entity);
-                if (mesh === undefined) {
-                    mesh = meshes.add(name, entity);
-                    meshIds.set(entity, mesh);
-                }
-                if (mesh !== -1) {
-                    objects.push({ name, mesh, location, level });
-                }
+                objects.push({ name, model: entity, location, level });
             }
         };
 
@@ -238,10 +224,7 @@ export class AreaMap {
 }
 
 /** What the recording says about the scenery of a whole area, rather than a map square. */
-export function areaScenery(
-    timeline: SceneryTimeline,
-    area: Area,
-): RecordedScene {
+export function areaScenery(timeline: SceneryTimeline, area: Area): RecordedScene {
     const { scene } = area;
     const result: RecordedScene = { locs: [], complete: [] };
     const locs = new Set<RecordedScene["locs"][number]>();

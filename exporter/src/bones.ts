@@ -2,6 +2,7 @@ import type { Model } from "../vendor/rs/model/Model";
 import type { SeqFrame } from "../vendor/rs/model/seq/SeqFrame";
 import { SeqTransformType } from "../vendor/rs/model/seq/SeqTransformType";
 import type { SkeletalSeq } from "../vendor/rs/model/skeletal/SkeletalSeq";
+import { UNITS_PER_TILE } from "./units";
 
 /**
  * The game animates by moving groups of vertices, one step after another. Every
@@ -14,7 +15,6 @@ export type Affine = Float64Array;
 type Vector = [number, number, number];
 
 const FULL_MASK = 0xffff;
-const UNITS_PER_TILE = 128;
 /** Cosine of the angle between two axes above which they don't count as square. */
 const SKEW_TOLERANCE = 0.01;
 

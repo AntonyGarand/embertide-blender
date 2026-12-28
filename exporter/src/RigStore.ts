@@ -17,11 +17,11 @@ import {
     toBlenderAxes,
 } from "./bones";
 import type { GameCache } from "./gameCache";
-import type { MeshStore } from "./MeshStore";
+import { MeshStore, drawnFaces } from "./MeshStore";
+import { UNITS_PER_TILE } from "./units";
 
 /** Location, rotation (w, x, y, z) and scale. */
 const CHANNELS = 10;
-const UNITS_PER_TILE = 128;
 
 export interface RigSource {
     /** Tells apart models; the same key always gives the same one. */
@@ -127,7 +127,9 @@ export class RigStore {
             // Recordings can be from a newer game than the cache.
             console.error(`Skipped ${source.name}: ${(e as Error).message}`);
         }
-        const mesh = model ? this.meshes.add(source.name, model, { keepInvisible: true }) : -1;
+        const mesh = model
+            ? this.meshes.add(source.name, [{ source: model }], { keepInvisible: true })
+            : -1;
         if (!model || mesh === -1) {
             return -1;
         }
@@ -170,7 +172,12 @@ export class RigStore {
                 const offset = (p * bones.length + b) * CHANNELS;
                 const { center, skewed } = bones[b];
                 const split = skewed ? splitSkew(transform) : undefined;
-                writeChannels(channels, offset, split?.parent ?? transform, moved(transform, center));
+                writeChannels(
+                    channels,
+                    offset,
+                    split?.parent ?? transform,
+                    moved(transform, center),
+                );
                 writeChannels(childChannels, offset, split?.child ?? identity(), [0, 0, 0]);
             }),
         );
@@ -183,7 +190,7 @@ export class RigStore {
             actions,
             poses: bones.length > 0 ? this.out.floats(channels) : null,
             childPoses: bones.some((bone) => bone.skewed) ? this.out.floats(childChannels) : null,
-            fades: this.writeFades(model, mesh, poses),
+            fades: this.writeFades(model, poses),
         };
     }
 
@@ -202,7 +209,7 @@ export class RigStore {
     }
 
     /** Groups of faces that always fade alike are written as one. */
-    private writeFades(model: Model, mesh: number, poses: Pose[]): RigData["fades"] {
+    private writeFades(model: Model, poses: Pose[]): RigData["fades"] {
         const labels = new Set(poses.flatMap(({ fades }) => [...fades.keys()]));
         const alike = new Map<string, { amounts: number[]; faces: Set<number> }>();
         for (const label of labels) {
@@ -221,7 +228,7 @@ export class RigStore {
             }
             alike.set(key, group);
         }
-        const sourceFaces = this.meshes.sourceFaces[mesh];
+        const sourceFaces = drawnFaces(model, { keepInvisible: true });
         return [...alike.values()]
             .map(({ amounts, faces }) => ({
                 amounts,

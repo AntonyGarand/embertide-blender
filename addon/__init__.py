@@ -39,6 +39,8 @@ class IMPORT_SCENE_OT_embertide(bpy.types.Operator, ImportHelper):
     bl_label = "Import Recording"
     bl_options = {"UNDO", "PRESET"}
 
+    # Forgets the last file, to tell whether one was dropped.
+    filepath: StringProperty(subtype="FILE_PATH", options={"SKIP_SAVE"})
     filename_ext = ".e4d"
     filter_glob: StringProperty(default="*.e4d;*.embertide;*.partial", options={"HIDDEN"})
 
@@ -55,6 +57,12 @@ class IMPORT_SCENE_OT_embertide(bpy.types.Operator, ImportHelper):
         default=False,
     )
     sun_strength: FloatProperty(name="Sun Strength", default=3.2, min=0)
+
+    def invoke(self, context, event):
+        if self.properties.is_property_set("filepath"):
+            # Dropped on the viewport, so only the options are left to ask for.
+            return context.window_manager.invoke_props_dialog(self, title=Path(self.filepath).name)
+        return super().invoke(context, event)
 
     def execute(self, context):
         preferences = context.preferences.addons[__package__].preferences
@@ -92,11 +100,24 @@ class IMPORT_SCENE_OT_embertide(bpy.types.Operator, ImportHelper):
         return {"FINISHED"}
 
 
+class IO_FH_embertide(bpy.types.FileHandler):
+    """Imports recordings that are dropped on the 3D viewport"""
+
+    bl_idname = "IO_FH_embertide"
+    bl_label = "Embertide Recording"
+    bl_import_operator = IMPORT_SCENE_OT_embertide.bl_idname
+    bl_file_extensions = ".e4d"
+
+    @classmethod
+    def poll_drop(cls, context):
+        return context.area and context.area.type == "VIEW_3D"
+
+
 def draw_menu_item(self, context):
     self.layout.operator(IMPORT_SCENE_OT_embertide.bl_idname, text="Embertide Recording (.e4d)")
 
 
-CLASSES = (EmbertidePreferences, IMPORT_SCENE_OT_embertide)
+CLASSES = (EmbertidePreferences, IMPORT_SCENE_OT_embertide, IO_FH_embertide)
 
 
 def register():

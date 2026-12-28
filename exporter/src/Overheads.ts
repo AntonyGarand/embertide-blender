@@ -5,8 +5,8 @@ import { Part, PictureStore, textParts } from "./PictureStore";
 import type { GameCache } from "./gameCache";
 import { HitsplatType, resolveHitsplat } from "./overheadTypes";
 import type { Sprite } from "./sprites";
+import { UNITS_PER_TILE } from "./units";
 
-const UNITS_PER_TILE = 128;
 const SMALL_FONT = 494;
 const BOLD_FONT = 496;
 const SKULL_ICONS = 439;
@@ -136,8 +136,14 @@ export class Overheads {
         const picture = this.pictures.get(`boss:${name}:${bar.hp}/${bar.max}`, () => {
             const { width, height, top } = BOSS_BAR;
             const left = -width / 2;
-            const box = (x: number, y: number, w: number, h: number, color: number, layer: number) =>
-                ({ sprite: PIXEL, x, y, stretch: [w, h], color, layer }) satisfies Part;
+            const box = (
+                x: number,
+                y: number,
+                w: number,
+                h: number,
+                color: number,
+                layer: number,
+            ) => ({ sprite: PIXEL, x, y, stretch: [w, h], color, layer }) satisfies Part;
             const filled = Math.round((width * Math.min(bar.hp, bar.max)) / bar.max);
             const font = this.cache.fonts.get(BOLD_FONT);
             return [
@@ -147,7 +153,9 @@ export class Overheads {
                 ...(font && name && name !== "null"
                     ? textParts(font, name, 0, top - 6, BOSS_COLORS.name, 4)
                     : []),
-                ...(font ? textParts(font, `${bar.hp} / ${bar.max}`, 0, top + 14, 0xffffff, 4) : []),
+                ...(font
+                    ? textParts(font, `${bar.hp} / ${bar.max}`, 0, top + 14, 0xffffff, 4)
+                    : []),
             ];
         });
         track.show(tick, {

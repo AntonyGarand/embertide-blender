@@ -7,12 +7,14 @@ import numpy as np
 CONSTANT = 0
 LINEAR = 1
 
+BEFORE_EVERYTHING = -10000.0
 
-def new_action(name: str, id_type: str = "OBJECT"):
-    """An action with a slot for one kind of thing, and where its curves go."""
+
+def new_action(name: str):
+    """An action with a slot for an object, and where its curves go."""
     action = bpy.data.actions.new(name)
     action.layers.new("Layer").strips.new(type="KEYFRAME")
-    slot, curves = add_slot(action, id_type)
+    slot, curves = add_slot(action, "OBJECT")
     return action, slot, curves
 
 
@@ -34,9 +36,7 @@ def add_curve(curves, path: str, index: int, times, values, interpolation: int) 
     points[:, 1] = values
     curve.keyframe_points.add(len(times))
     curve.keyframe_points.foreach_set("co", points.ravel())
-    curve.keyframe_points.foreach_set(
-        "interpolation", np.full(len(times), interpolation, "i4")
-    )
+    curve.keyframe_points.foreach_set("interpolation", np.full(len(times), interpolation, "i4"))
     curve.update()
 
 
@@ -46,12 +46,11 @@ def add_stepped_curve(curves, path: str, index: int, times, values) -> None:
     add_curve(curves, path, index, times[keep], values[keep], CONSTANT)
 
 
-def key_visibility(owner, spans, curves=None) -> None:
+def key_visibility(owner, spans) -> None:
     """Shows something only during spans of frames."""
-    if curves is None:
-        action, slot, curves = new_action(f"{owner.name} visibility")
-        assign(owner, action, slot)
-    times = [-10000.0]
+    action, slot, curves = new_action(f"{owner.name} visibility")
+    assign(owner, action, slot)
+    times = [BEFORE_EVERYTHING]
     hidden = [1.0]
     for start, end in spans:
         times += [start, end]

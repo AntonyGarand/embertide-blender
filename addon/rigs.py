@@ -6,10 +6,15 @@ import bpy
 import numpy as np
 
 from .keyframes import add_slot, add_stepped_curve, new_action
-from .materials import FADES_PER_PROPERTY, Meshes, fade_property
+from .materials import FADES_PER_PROPERTY, fade_property
+from .meshes import Meshes
 from .scene_data import SceneData
 
+# In place of an animation: the model as it was made.
+STILL = -1
 BONE_LENGTH = 0.12
+# Of a channel, for it to be worth keying.
+SMALLEST_CHANGE = 1e-5
 # Of a bone's location, rotation and scale; what the exporter writes for each pose.
 CHANNELS = (
     *(("location", i, 0.0) for i in range(3)),
@@ -37,10 +42,12 @@ class Rig:
     bone_names: list[str]
     _weights: list = field(repr=False)
 
-    def instantiate(self, name: str, collection):
-        """An object that poses and one that shows; the same one if nothing can pose."""
+    def instantiate(self, name: str):
+        """
+        An object that poses and one that shows; the same one if nothing can pose. They
+        aren't in a scene yet.
+        """
         model = bpy.data.objects.new(name, self.mesh)
-        collection.objects.link(model)
         for first in range(0, self.fade_count, FADES_PER_PROPERTY):
             model[fade_property(first)] = [0.0] * FADES_PER_PROPERTY
         if not self.armature:
@@ -48,19 +55,18 @@ class Rig:
             return model, model
         skeleton = bpy.data.objects.new(f"{name} rig", self.armature)
         skeleton.scale = self.scale
-        collection.objects.link(skeleton)
         model.parent = skeleton
         model.modifiers.new("Armature", "ARMATURE").object = skeleton
-        self._weigh(model)
+        # The mesh keeps them for every object that uses it.
+        if not model.vertex_groups:
+            self._weigh(model)
         return skeleton, model
 
     def _weigh(self, model) -> None:
-        # The mesh keeps them for every object that uses it.
-        for name, (vertices, weights) in zip(self.bone_names, self._weights):
+        for name, (vertices, weights) in zip(self.bone_names, self._weights, strict=True):
             group = model.vertex_groups.new(name=name)
             for weight in np.unique(weights):
                 group.add(vertices[weights == weight].tolist(), float(weight), "REPLACE")
-        self._weights = []
 
 
 def create_rigs(context, data: SceneData, meshes: Meshes) -> list[Rig]:
@@ -115,7 +121,7 @@ def _create_armature(context, workshop, name: str, names: list[str], bones: list
         bone.roll = 0
         return bone
 
-    for bone_name, source in zip(names, bones):
+    for bone_name, source in zip(names, bones, strict=True):
         bone = add_bone(bone_name, source["center"])
         if source["skewed"]:
             # Stretching what is already turned skews it, which takes a second bone.
@@ -129,28 +135,14 @@ def _create_armature(context, workshop, name: str, names: list[str], bones: list
 
 
 def _create_actions(data: SceneData, source: dict, names: list[str]) -> dict[int, RigAction]:
-    bones = source["bones"]
-    shape = (-1, len(bones), len(CHANNELS))
-    poses = data.array(source["poses"], *shape) if source["poses"] else None
-    child_poses = data.array(source["childPoses"], *shape) if source["childPoses"] else None
-
-    # Every action keys the same channels, so that none is left as another one put it.
-    channels = []
-    for b, (name, bone) in enumerate(zip(names, bones)):
-        parts = [(name, poses)]
-        if bone["skewed"]:
-            parts = [(_skew_name(name), poses), (name, child_poses)]
-        for bone_name, values in parts:
-            for c, (path, index, default) in enumerate(CHANNELS):
-                if np.abs(values[:, b, c] - default).max() > 1e-5:
-                    channels.append((f'pose.bones["{bone_name}"].{path}', index, values[:, b, c]))
-
+    channels = _get_channels(data, source, names)
     fades = [data.array(fade["amounts"]) for fade in source["fades"]]
     actions = {}
     for item in source["actions"]:
-        seq_id, starts, length = item["seqId"], np.array(item["starts"], "f4"), item["length"]
+        seq_id, length = item["seqId"], item["length"]
+        starts = np.array(item["starts"], "f4")
         rows = slice(item["firstPose"], item["firstPose"] + len(starts))
-        suffix = "still" if seq_id == -1 else f"animation {seq_id}"
+        suffix = "still" if seq_id == STILL else f"animation {seq_id}"
         action, bones_slot, curves = new_action(f"{source['name']} {suffix}")
         for path, index, values in channels:
             add_stepped_curve(curves, path, index, starts, values[rows])
@@ -166,3 +158,25 @@ def _create_actions(data: SceneData, source: dict, names: list[str]) -> dict[int
         action.use_fake_user = True
         actions[seq_id] = RigAction(action, bones_slot, fades_slot, length)
     return actions
+
+
+def _get_channels(data: SceneData, source: dict, names: list[str]) -> list[tuple]:
+    """
+    What the animations change: data path, index and the value in every pose. All of them
+    key the same channels, so that none is left as another animation put it.
+    """
+    bones = source["bones"]
+    shape = (-1, len(bones), len(CHANNELS))
+    poses = data.array(source["poses"], *shape) if source["poses"] else None
+    child_poses = data.array(source["childPoses"], *shape) if source["childPoses"] else None
+
+    channels = []
+    for b, (name, bone) in enumerate(zip(names, bones, strict=True)):
+        parts = [(name, poses)]
+        if bone["skewed"]:
+            parts = [(_skew_name(name), poses), (name, child_poses)]
+        for bone_name, values in parts:
+            for c, (path, index, default) in enumerate(CHANNELS):
+                if np.abs(values[:, b, c] - default).max() > SMALLEST_CHANGE:
+                    channels.append((f'pose.bones["{bone_name}"].{path}', index, values[:, b, c]))
+    return channels

@@ -46,17 +46,22 @@ doesn't find them.
 
 ## Use
 
-Choose _File > Import > Embertide Recording (.e4d)_. A recording of a few minutes takes
-about half a minute.
+Drag a recording (`.e4d`) onto the 3D viewport, or choose _File > Import > Embertide
+Recording (.e4d)_. A recording of a few minutes takes around ten seconds.
 
-| Option       | What it does                                                        |
-| ------------ | ------------------------------------------------------------------- |
-| Area         | Imports one part of the recording. 0 imports all, each as a scene   |
-| Game Shading | Looks as in the game, instead of being lit by Blender               |
-| Sun Strength | Strength of the sun lamp                                            |
+| Option       | What it does                                                      |
+| ------------ | ----------------------------------------------------------------- |
+| Area         | Imports one part of the recording. 0 imports all, each as a scene |
+| Game Shading | Looks as in the game, instead of being lit by Blender             |
+| Sun Strength | Strength of the sun lamp                                          |
 
 To switch looks later, change the _Game shading_ value in the `OSRS Look` node group.
 It counts for every material: 0 is lit by Blender, 1 as in the game.
+
+To keep playback fast, scenery that stays as it is gets joined: everything with the same
+name on the same floor is one object. To move or hide one piece of it, go to Edit Mode, press
+`L` with the mouse over it, and separate it with `P`. What is see-through is joined in
+squares of 4 by 4 tiles instead, as Blender couldn't draw it in the right order otherwise.
 
 Hitsplats and the like are in the Overlays collection. They turn to the active camera,
 whichever that is, and are as big on the screen as in the game. As the game doesn't make
@@ -65,8 +70,8 @@ them bigger for a bigger window, they can be small: change the _Overlay size_ va
 
 ## Limits
 
-- Playback in the viewport can be slower than real time. Hiding the Effects and
-  Projectiles collections helps. Renders aren't affected.
+- Playback in the viewport can be slower than real time on a slow computer. Hiding the
+  Effects and Projectiles collections helps. Renders aren't affected.
 - Sound, the chatbox and the other panels of the interface are left out. What the
   recording says about events is in the timeline markers.
 - A recording doesn't tell which style of health bar an actor has, so all are green and
@@ -94,6 +99,8 @@ groups get a second bone.
 ```sh
 npm run check    # types
 npm test         # unit tests
+npm run lint     # style, needs uv (https://docs.astral.sh/uv) for the Python
+npm run format   # fixes most of what lint finds
 npm run test:blender -- recording.e4d --blender <path to blender>
 ```
 

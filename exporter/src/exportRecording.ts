@@ -4,16 +4,18 @@ import type { Recording } from "../vendor/mapviewer/replay/Recording";
 import { readRecording } from "../vendor/mapviewer/replay/RecordingReader";
 import { ReplayPlayer } from "../vendor/mapviewer/replay/ReplayPlayer";
 import type { Camera } from "../vendor/mapviewer/Camera";
-import { AreaData, AreaExporter, ExportContext } from "./AreaExporter";
+import { AreaData, AreaExporter } from "./AreaExporter";
 import { BinaryWriter } from "./BinaryWriter";
 import { MeshData, MeshStore, TextureData } from "./MeshStore";
 import { AtlasData, PictureData, PictureStore } from "./PictureStore";
 import { RigData, RigStore } from "./RigStore";
-import { TICKS_PER_SECOND, splitAreas } from "./areas";
+import { splitAreas } from "./areas";
+import type { ExportContext } from "./context";
 import { openGameCache } from "./gameCache";
+import { TICKS_PER_SECOND } from "./units";
 
 /** Goes up whenever what is written changes; the add-on checks it. */
-export const FORMAT_VERSION = 2;
+export const FORMAT_VERSION = 3;
 
 export interface SceneFile {
     version: number;
@@ -50,12 +52,13 @@ export async function exportRecording(options: ExportOptions): Promise<SceneFile
         cache,
         recording,
         // It only moves a camera when it is told to update.
-        player: new ReplayPlayer(recording, cache.npcTypes, { pos: [0, 0, 0] } as unknown as Camera),
+        player: new ReplayPlayer(recording, cache.npcTypes, {
+            pos: [0, 0, 0],
+        } as unknown as Camera),
         meshes,
         rigs: new RigStore(cache, meshes, out),
         out,
         pictures: new PictureStore(out),
-        stillMeshes: new Map(),
     };
 
     const areas = splitAreas(recording);

@@ -3,6 +3,9 @@
 import bpy
 import numpy as np
 
+from .materials import new_image
+from .meshes import new_mesh, set_corner_colors
+from .nodes import NodeBuilder
 from .scene_data import SceneData
 
 LOOK_NAME = "OSRS Overlay"
@@ -26,14 +29,11 @@ class Overlays:
     def __init__(self, data: SceneData):
         self._data = data
         self._pictures = {}
-        self._look = None
-        self._material = None
+        self._look = _create_look() if data.pictures else None
+        self._material = _create_material(data) if data.pictures else None
 
     def add(self, overlay: dict, view_height: int, reach: float = 0):
         """An object that isn't in a scene yet."""
-        if self._look is None:
-            self._look = _create_look()
-            self._material = _create_material(self._data)
         thing = bpy.data.objects.new(overlay["name"], self._picture(overlay["picture"]))
         thing.location = (0, 0, overlay["above"])
         for ray in ("diffuse", "glossy", "transmission", "volume_scatter", "shadow"):
@@ -60,33 +60,28 @@ class Overlays:
         """A rectangle for each part, a unit a pixel."""
         source, atlas = self._data.pictures[index], self._data.atlas
         parts = self._data.array(source["parts"], -1, PART_SIZE)
-        colors = self._data.array(source["colors"], -1, 3).astype("f4") / 255
-        count = len(parts)
         left, top, right, bottom, u0, v0, u1, v1, layer = parts.T
         z = layer * LAYER_GAP
-        corners = [(left, bottom, z), (right, bottom, z), (right, top, z), (left, top, z)]
-        vertices = np.stack([np.stack(corner, axis=1) for corner in corners], axis=1)
-        uvs = np.stack(
-            [np.stack(uv, axis=1) for uv in ((u0, v1), (u1, v1), (u1, v0), (u0, v0))], axis=1
-        )
-        uvs = uvs / (atlas["width"], atlas["height"])
-        uvs[..., 1] = 1 - uvs[..., 1]
+        vertices = _rectangles((left, right), (bottom, top), z)
+        # Images start at the bottom.
+        u, v = np.stack((u0, u1)) / atlas["width"], 1 - np.stack((v1, v0)) / atlas["height"]
 
-        mesh = bpy.data.meshes.new(f"Picture {index}")
-        mesh.vertices.add(count * 4)
-        mesh.vertices.foreach_set("co", vertices.astype("f4").ravel())
-        mesh.loops.add(count * 4)
-        mesh.loops.foreach_set("vertex_index", np.arange(count * 4, dtype="i4"))
-        mesh.polygons.add(count)
-        mesh.polygons.foreach_set("loop_start", np.arange(count, dtype="i4") * 4)
-        mesh.uv_layers.new(name=UV_MAP).uv.foreach_set("vector", uvs.astype("f4").ravel())
-        rgba = np.ones((count, 4, 4), "f4")
-        rgba[..., :3] = colors[:, None]
-        attribute = mesh.color_attributes.new(COLOR, "BYTE_COLOR", "CORNER")
-        attribute.data.foreach_set("color_srgb", rgba.ravel())
+        corner_count = len(parts) * 4
+        mesh = new_mesh(f"Picture {index}", vertices, np.arange(corner_count, dtype="i4"), 4)
+        uvs = _rectangles(u, v).astype("f4")
+        mesh.uv_layers.new(name=UV_MAP).uv.foreach_set("vector", uvs.ravel())
+        colors = np.ones((len(parts), 4), "f4")
+        colors[:, :3] = self._data.array(source["colors"], -1, 3) / 255
+        set_corner_colors(mesh, COLOR, np.repeat(colors, 4, axis=0))
         mesh.materials.append(self._material)
         mesh.update(calc_edges=True)
         return mesh
+
+
+def _rectangles(x, y, *others) -> np.ndarray:
+    """Corners of rectangles from their ends, counter-clockwise."""
+    corners = ((0, 0), (1, 0), (1, 1), (0, 1))
+    return np.stack([np.stack((x[i], y[j], *others), axis=1) for i, j in corners], axis=1)
 
 
 def _set_input(modifier, identifier: str, value) -> None:
@@ -99,37 +94,21 @@ def _set_input(modifier, identifier: str, value) -> None:
 
 def _create_material(data: SceneData):
     """Shows the pixels as they are, whatever the light."""
-    atlas = data.atlas
-    size = (atlas["width"], atlas["height"])
-    image = bpy.data.images.new("OSRS overlays", *size, alpha=True)
+    size = (data.atlas["width"], data.atlas["height"])
+    image = new_image("OSRS overlays", size, data.array(data.atlas["pixels"]))
     image.alpha_mode = "CHANNEL_PACKED"
-    image.pixels.foreach_set(data.array(atlas["pixels"]).astype("f4") / 255)
-    image.update()
-    image.pack()
 
     material = bpy.data.materials.new("OSRS overlay")
     material.surface_render_method = "DITHERED"
-    nodes, link = material.node_tree.nodes, material.node_tree.links.new
-    nodes.clear()
-    texture = nodes.new("ShaderNodeTexImage")
-    texture.image = image
-    texture.interpolation = "Closest"
-    color = nodes.new("ShaderNodeVertexColor")
-    color.layer_name = COLOR
-    tint = nodes.new("ShaderNodeMix")
-    tint.data_type = "RGBA"
-    tint.blend_type = "MULTIPLY"
-    # Sockets by position: the ones for other types have the same names.
-    tint.inputs[0].default_value = 1
-    link(texture.outputs["Color"], tint.inputs[6])
-    link(color.outputs["Color"], tint.inputs[7])
-    glow = nodes.new("ShaderNodeEmission")
-    link(tint.outputs[2], glow.inputs["Color"])
-    visible = nodes.new("ShaderNodeMixShader")
-    link(texture.outputs["Alpha"], visible.inputs[0])
-    link(nodes.new("ShaderNodeBsdfTransparent").outputs[0], visible.inputs[1])
-    link(glow.outputs[0], visible.inputs[2])
-    link(visible.outputs[0], nodes.new("ShaderNodeOutputMaterial").inputs["Surface"])
+    material.node_tree.nodes.clear()
+    nodes = NodeBuilder(material.node_tree)
+    texture = nodes.add("ShaderNodeTexImage", image=image, interpolation="Closest").outputs
+    tint = nodes.add("ShaderNodeVertexColor", layer_name=COLOR).outputs["Color"]
+    color = nodes.multiply_colors(texture["Color"], tint)
+    glow = nodes.add("ShaderNodeEmission", {"Color": color}).outputs[0]
+    clear = nodes.add("ShaderNodeBsdfTransparent").outputs[0]
+    surface = nodes.mix_shaders(texture["Alpha"], clear, glow)
+    nodes.add("ShaderNodeOutputMaterial", {"Surface": surface})
     return material
 
 
@@ -140,101 +119,80 @@ def _create_look():
     """
     tree = bpy.data.node_groups.new(LOOK_NAME, "GeometryNodeTree")
     tree.is_modifier = True
-    socket = tree.interface.new_socket
-    socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
-    socket("Offset", in_out="INPUT", socket_type="NodeSocketVector").description = (
-        "Pixels to the right and up"
-    )
-    socket("Reach", in_out="INPUT", socket_type="NodeSocketFloat").description = (
-        "How far to bring it to the camera, so that what it is over doesn't hide it"
-    )
-    socket("View Height", in_out="INPUT", socket_type="NodeSocketFloat").description = (
-        "Height of the game's view, in pixels"
-    )
-    socket("On Screen", in_out="INPUT", socket_type="NodeSocketBool").description = (
-        "Stay at the top of the screen"
-    )
-    socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
-    nodes, link = tree.nodes, tree.links.new
-    inputs = nodes.new("NodeGroupInput").outputs
+    for name, kind, description in (
+        ("Geometry", "Geometry", ""),
+        ("Offset", "Vector", "Pixels to the right and up"),
+        ("Reach", "Float", "How far to bring it to the camera, so that nothing hides it"),
+        ("View Height", "Float", "Height of the game's view, in pixels"),
+        ("On Screen", "Bool", "Stay at the top of the screen"),
+    ):
+        socket_type = f"NodeSocket{kind}"
+        tree.interface.new_socket(
+            name, description=description, in_out="INPUT", socket_type=socket_type
+        )
+    tree.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
 
-    def value(content, socket):
-        if isinstance(content, bpy.types.NodeSocket):
-            link(content, socket)
-        else:
-            socket.default_value = content
-
-    def math(operation, *values):
-        node = nodes.new("ShaderNodeMath")
-        node.operation = operation
-        for content, socket in zip(values, node.inputs):
-            value(content, socket)
-        return node.outputs[0]
-
-    def vector(operation, first, second=None, scale=None):
-        node = nodes.new("ShaderNodeVectorMath")
-        node.operation = operation
-        value(first, node.inputs[0])
-        if second is not None:
-            value(second, node.inputs[1])
-        if scale is not None:
-            value(scale, node.inputs["Scale"])
-        return node.outputs["Value" if operation in ("LENGTH", "DOT_PRODUCT") else "Vector"]
-
-    def switch(kind, condition, off, on):
-        node = nodes.new("GeometryNodeSwitch")
-        node.input_type = kind
-        link(condition, node.inputs[0])
-        value(off, node.inputs[1])
-        value(on, node.inputs[2])
-        return node.outputs[0]
-
-    active = nodes.new("GeometryNodeInputActiveCamera").outputs[0]
-    camera = nodes.new("GeometryNodeObjectInfo")
-    camera.transform_space = "RELATIVE"
-    link(active, camera.inputs["Object"])
+    nodes = NodeBuilder(tree)
+    inputs = nodes.add("NodeGroupInput").outputs
+    active = nodes.add("GeometryNodeInputActiveCamera").outputs[0]
+    camera = nodes.add("GeometryNodeObjectInfo", {"Object": active}, transform_space="RELATIVE")
     location, rotation = camera.outputs["Location"], camera.outputs["Rotation"]
 
-    def turned(content):
-        node = nodes.new("FunctionNodeRotateVector")
-        value(content, node.inputs["Vector"])
-        link(rotation, node.inputs["Rotation"])
-        return node.outputs[0]
+    def vector_math(operation, *values):
+        node = nodes.add("ShaderNodeVectorMath", dict(enumerate(values)), operation=operation)
+        return node.outputs["Value" if operation in ("LENGTH", "DOT_PRODUCT") else "Vector"]
 
-    lens = nodes.new("GeometryNodeCameraInfo")
-    link(active, lens.inputs[0])
-    projection = nodes.new("FunctionNodeSeparateMatrix")
-    link(lens.outputs["Projection Matrix"], projection.inputs[0])
-    zoom = projection.outputs["Column 2 Row 2"]
-    half_view = math("DIVIDE", 1.0, zoom)
+    def scaled(vector, factor):
+        node = nodes.add("ShaderNodeVectorMath", {0: vector, "Scale": factor}, operation="SCALE")
+        return node.outputs["Vector"]
+
+    def as_camera(vector):
+        """From the camera's right, up and back."""
+        return nodes.add(
+            "FunctionNodeRotateVector", {"Vector": vector, "Rotation": rotation}
+        ).outputs[0]
+
+    # Half the height of what the camera sees, at a distance of 1.
+    lens = nodes.add("GeometryNodeCameraInfo", {0: active})
+    projection = nodes.add("FunctionNodeSeparateMatrix", {0: lens.outputs["Projection Matrix"]})
+    half_view = nodes.math("DIVIDE", 1.0, projection.outputs["Column 2 Row 2"])
 
     # Along the line of sight, so that it stays where it is on the screen.
-    distance = vector("LENGTH", location)
-    nearer = math("MINIMUM", math("DIVIDE", inputs["Reach"], distance), 0.8)
-    over_actor = vector("SCALE", location, scale=nearer)
-    top = nodes.new("ShaderNodeCombineXYZ")
-    link(math("MULTIPLY", half_view, SCREEN_DISTANCE), top.inputs["Y"])
-    top.inputs["Z"].default_value = -SCREEN_DISTANCE
-    on_screen = vector("ADD", location, turned(top.outputs[0]))
-    place = switch("VECTOR", inputs["On Screen"], over_actor, on_screen)
+    distance = vector_math("LENGTH", location)
+    part = nodes.math("MINIMUM", nodes.math("DIVIDE", inputs["Reach"], distance), 0.8)
+    top = nodes.add(
+        "ShaderNodeCombineXYZ",
+        {"Y": nodes.math("MULTIPLY", half_view, SCREEN_DISTANCE), "Z": -SCREEN_DISTANCE},
+    )
+    place = nodes.add(
+        "GeometryNodeSwitch",
+        {
+            "Switch": inputs["On Screen"],
+            "False": scaled(location, part),
+            "True": vector_math("ADD", location, as_camera(top.outputs[0])),
+        },
+        input_type="VECTOR",
+    ).outputs[0]
 
-    backward = turned((0, 0, 1))
-    depth = vector("DOT_PRODUCT", vector("SUBTRACT", location, place), backward)
-    size = nodes.new("ShaderNodeValue")
-    size.name = SIZE_NODE
-    size.label = "Overlay size: 1 is as in the game"
-    size.outputs[0].default_value = 1
-    pixel = math("DIVIDE", math("MULTIPLY", depth, half_view), inputs["View Height"])
-    pixel = math("MULTIPLY", math("MULTIPLY", pixel, 2), size.outputs[0])
+    depth = vector_math(
+        "DOT_PRODUCT", vector_math("SUBTRACT", location, place), as_camera((0, 0, 1))
+    )
+    size = nodes.add(
+        "ShaderNodeValue", name=SIZE_NODE, label="Overlay size: 1 is as in the game"
+    ).outputs[0]
+    size.default_value = 1
+    view = nodes.math("MULTIPLY", nodes.math("MULTIPLY", depth, half_view), 2)
+    pixel = nodes.math("DIVIDE", nodes.math("MULTIPLY", view, size), inputs["View Height"])
 
-    shift = turned(vector("SCALE", inputs["Offset"], scale=pixel))
-    move = nodes.new("GeometryNodeTransform")
-    link(inputs["Geometry"], move.inputs["Geometry"])
-    link(vector("ADD", place, shift), move.inputs["Translation"])
-    link(rotation, move.inputs["Rotation"])
-    scale = nodes.new("ShaderNodeCombineXYZ")
-    for axis in scale.inputs:
-        link(pixel, axis)
-    link(scale.outputs[0], move.inputs["Scale"])
-    link(move.outputs[0], nodes.new("NodeGroupOutput").inputs[0])
+    shift = as_camera(scaled(inputs["Offset"], pixel))
+    moved = nodes.add(
+        "GeometryNodeTransform",
+        {
+            "Geometry": inputs["Geometry"],
+            "Translation": vector_math("ADD", place, shift),
+            "Rotation": rotation,
+            "Scale": nodes.add("ShaderNodeCombineXYZ", dict.fromkeys("XYZ", pixel)).outputs[0],
+        },
+    )
+    nodes.add("NodeGroupOutput", {"Geometry": moved.outputs[0]})
     return tree

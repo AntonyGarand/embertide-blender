@@ -1,7 +1,7 @@
 import type { Recording } from "../vendor/mapviewer/replay/Recording";
 import { SCENE_SIZE } from "../vendor/mapviewer/replay/SceneRegion";
+import { TICKS_PER_SECOND, firstTickAt } from "./units";
 
-export const TICKS_PER_SECOND = 50;
 /** Longest side of the map that is built at once, in tiles. */
 const MAX_AREA_SIZE = 320;
 
@@ -19,10 +19,6 @@ export interface Area {
     sizeX: number;
     sizeY: number;
 }
-
-/** The first tick at or after a time. */
-const firstTickAt = (seconds: number) =>
-    Math.max(0, Math.ceil(seconds * TICKS_PER_SECOND - 1e-6));
 
 /**
  * Divides a recording into areas. The client loads the map piece by piece while

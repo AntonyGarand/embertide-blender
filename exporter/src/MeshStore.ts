@@ -2,9 +2,10 @@ import type { Model } from "../vendor/rs/model/Model";
 import type { TextureLoader } from "../vendor/rs/texture/TextureLoader";
 import type { ArrayRef, BinaryWriter } from "./BinaryWriter";
 import { Rgb, WHITE, paletteColor, textureLight } from "./colors";
+import { UNITS_PER_TILE } from "./units";
 
-const UNITS_PER_TILE = 128;
 const TEXTURE_SIZE = 128;
+const NO_TEXTURE = -1;
 /** In place of a face's third colour: the first one counts for all corners. */
 const FLAT_SHADED = -1;
 /** In place of a face's third colour: the face isn't drawn. */
@@ -13,12 +14,7 @@ const HIDDEN = -2;
 /** What a mesh is made from: a model, or terrain put together to look like one. */
 export type MeshSource = Pick<
     Model,
-    | "verticesCount"
-    | "faceCount"
-    | "faceTextures"
-    | "faceAlphas"
-    | "uvs"
-    | "contourVerticesY"
+    "verticesCount" | "faceCount" | "faceTextures" | "faceAlphas" | "uvs" | "contourVerticesY"
 > &
     Record<
         | "verticesX"
@@ -33,6 +29,12 @@ export type MeshSource = Pick<
         | "faceColors",
         ArrayLike<number>
     >;
+
+/** A part of a mesh, moved by an offset in tiles. */
+export interface Placed {
+    source: MeshSource;
+    offset?: number[];
+}
 
 export interface MeshData {
     name: string;
@@ -67,8 +69,6 @@ export interface TextureData {
 /** Meshes and textures of a scene, each written once. */
 export class MeshStore {
     readonly meshes: MeshData[] = [];
-    /** Which face of its model each face of a mesh is. */
-    readonly sourceFaces: number[][] = [];
     private readonly usedTextures = new Set<number>();
 
     constructor(
@@ -76,87 +76,126 @@ export class MeshStore {
         private readonly textures: TextureLoader,
     ) {}
 
-    /** Index of the new mesh, or -1 if there is nothing to see. */
-    add(name: string, source: MeshSource, options: MeshOptions = {}): number {
-        const indices: number[] = [];
-        const uvs: number[] = [];
-        const albedo: number[] = [];
-        const shaded: number[] = [];
-        const faceTextures: number[] = [];
-        const sourceFaces: number[] = [];
-
-        for (let i = 0; i < source.faceCount; i++) {
-            const corners = [source.indices1[i], source.indices2[i], source.indices3[i]];
-            const third = source.faceColors3[i];
-            if (third === HIDDEN || new Set(corners).size < 3) {
-                continue;
-            }
-            const texture = source.faceTextures?.[i] ?? -1;
-            const alpha =
-                texture === -1 && source.faceAlphas ? 255 - (source.faceAlphas[i] & 0xff) : 255;
-            if (alpha <= 1 && !options.keepInvisible) {
-                continue;
-            }
-            indices.push(...corners);
-            sourceFaces.push(i);
-            faceTextures.push(texture);
-            for (let k = 0; k < 6; k++) {
-                uvs.push(source.uvs?.[i * 6 + k] ?? 0);
-            }
-
-            const lit = [source.faceColors1[i], source.faceColors2[i], third];
-            for (let corner = 0; corner < 3; corner++) {
-                const light = third === FLAT_SHADED ? lit[0] : lit[corner];
-                let color: Rgb = WHITE;
-                if (texture === -1) {
-                    color = paletteColor(options.smoothColors ? light : source.faceColors[i]);
-                }
-                albedo.push(...color, alpha);
-                shaded.push(
-                    ...(texture === -1 ? paletteColor(light) : textureLight(light)),
-                    alpha,
-                );
-            }
-        }
-        if (indices.length === 0) {
+    /** Index of a new mesh of all the parts, or -1 if there is nothing to see. */
+    add(name: string, parts: Placed[], options: MeshOptions = {}): number {
+        const builder = new MeshBuilder(options);
+        parts.forEach((part) => builder.add(part));
+        if (builder.faces.length === 0) {
             return -1;
         }
-
-        faceTextures.filter((id) => id !== -1).forEach((id) => this.usedTextures.add(id));
-        this.sourceFaces.push(sourceFaces);
-        return (
-            this.meshes.push({
-                name,
-                vertices: this.out.floats(toBlenderVertices(source)),
-                faces: this.out.ints(indices),
-                uvs: faceTextures.some((id) => id !== -1) ? this.out.floats(uvs) : null,
-                albedo: this.out.bytes(albedo),
-                shaded: this.out.bytes(shaded),
-                textures: this.out.ints(faceTextures),
-            }) - 1
-        );
+        const used = builder.textures.filter((id) => id !== NO_TEXTURE);
+        used.forEach((id) => this.usedTextures.add(id));
+        const { out } = this;
+        const mesh: MeshData = {
+            name,
+            vertices: out.floats(builder.vertices),
+            faces: out.ints(builder.faces),
+            uvs: used.length > 0 ? out.floats(builder.uvs) : null,
+            albedo: out.bytes(builder.albedo),
+            shaded: out.bytes(builder.shaded),
+            textures: out.ints(builder.textures),
+        };
+        return this.meshes.push(mesh) - 1;
     }
 
     writeTextures(): TextureData[] {
         return [...this.usedTextures].map((id) => {
             const argb = this.textures.getPixelsArgb(id, TEXTURE_SIZE, true, 1);
             const { animU, animV } = this.textures.getMaterial(id);
+            const rgba = Array.from(argb).flatMap((c) => [c >> 16, c >> 8, c, c >>> 24]);
             return {
                 id,
                 size: TEXTURE_SIZE,
-                pixels: this.out.bytes(
-                    Array.from(argb).flatMap((c) => [
-                        (c >> 16) & 0xff,
-                        (c >> 8) & 0xff,
-                        c & 0xff,
-                        c >>> 24,
-                    ]),
-                ),
+                pixels: this.out.bytes(rgba),
                 transparent: this.textures.isTransparent(id),
                 speed: [animU, animV],
             };
         });
     }
+}
+
+class MeshBuilder {
+    readonly vertices: number[] = [];
+    readonly faces: number[] = [];
+    readonly uvs: number[] = [];
+    readonly albedo: number[] = [];
+    readonly shaded: number[] = [];
+    readonly textures: number[] = [];
+
+    constructor(private readonly options: MeshOptions) {}
+
+    add({ source, offset = [0, 0, 0] }: Placed): void {
+        const drawn = drawnFaces(source, this.options);
+        if (drawn.length === 0) {
+            return;
+        }
+        const firstVertex = this.vertices.length / 3;
+        toBlenderVertices(source).forEach((v, i) => this.vertices.push(v + offset[i % 3]));
+        for (const face of drawn) {
+            const corners = cornersOf(source, face);
+            this.faces.push(...corners.map((vertex) => vertex + firstVertex));
+            this.textures.push(textureOf(source, face));
+            for (let k = 0; k < 6; k++) {
+                this.uvs.push(source.uvs?.[face * 6 + k] ?? 0);
+            }
+            this.addColors(source, face);
+        }
+    }
+
+    private addColors(source: MeshSource, face: number): void {
+        const { faceColors, faceColors1, faceColors2, faceColors3 } = source;
+        const isTextured = textureOf(source, face) !== NO_TEXTURE;
+        const alpha = alphaOf(source, face);
+        const isFlat = faceColors3[face] === FLAT_SHADED;
+        for (const colors of [faceColors1, faceColors2, faceColors3]) {
+            const light = (isFlat ? faceColors1 : colors)[face];
+            const color = this.options.smoothColors ? light : faceColors[face];
+            const albedo: Rgb = isTextured ? WHITE : paletteColor(color);
+            const shaded: Rgb = isTextured ? textureLight(light) : paletteColor(light);
+            this.albedo.push(...albedo, alpha);
+            this.shaded.push(...shaded, alpha);
+        }
+    }
+}
+
+/** The faces of a model that end up in its mesh, in order. */
+export function drawnFaces(source: MeshSource, { keepInvisible }: MeshOptions = {}): number[] {
+    const faces: number[] = [];
+    for (let face = 0; face < source.faceCount; face++) {
+        const isHidden = source.faceColors3[face] === HIDDEN;
+        const hasArea = new Set(cornersOf(source, face)).size === 3;
+        if (!isHidden && hasArea && (keepInvisible || alphaOf(source, face) > 1)) {
+            faces.push(face);
+        }
+    }
+    return faces;
+}
+
+/** Whether Blender has to mix any of a model with what is behind it. */
+export const isSeeThrough = (source: MeshSource): boolean =>
+    drawnFaces(source).some((face) => alphaOf(source, face) < 255);
+
+/** How high a model is where it stands, in tiles. */
+export function heightOf({ verticesY, verticesCount }: MeshSource): number {
+    const heights = Array.from({ length: verticesCount }, (_, i) => verticesY[i]);
+    return (Math.max(...heights) - Math.min(...heights)) / UNITS_PER_TILE;
+}
+
+const cornersOf = ({ indices1, indices2, indices3 }: MeshSource, face: number) => [
+    indices1[face],
+    indices2[face],
+    indices3[face],
+];
+
+const textureOf = ({ faceTextures }: MeshSource, face: number) =>
+    faceTextures?.[face] ?? NO_TEXTURE;
+
+/** 0 to 255; textured faces are never see-through. */
+function alphaOf(source: MeshSource, face: number): number {
+    const { faceAlphas } = source;
+    return faceAlphas && textureOf(source, face) === NO_TEXTURE
+        ? 255 - (faceAlphas[face] & 0xff)
+        : 255;
 }
 
 /** Vertices in Blender's axes (x east, y north, z up), in tiles. */

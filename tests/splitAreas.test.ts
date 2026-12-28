@@ -22,7 +22,13 @@ function recordingOf(duration: number, ...scenes: { start: number; bases: Base[]
 
 it("keeps parts of the map someone walks through together", () => {
     const [area, ...others] = splitAreas(
-        recordingOf(10, { start: 0, bases: [[0, 3200, 3200], [4, 3240, 3192]] }),
+        recordingOf(10, {
+            start: 0,
+            bases: [
+                [0, 3200, 3200],
+                [4, 3240, 3192],
+            ],
+        }),
     );
     expect(others).toEqual([]);
     expect(area).toMatchObject({
@@ -39,7 +45,13 @@ it("makes an area for each scene and for places far apart, without gaps or overl
     const areas = splitAreas(
         recordingOf(
             10,
-            { start: 0, bases: [[0, 3200, 3200], [4, 1600, 3200]] },
+            {
+                start: 0,
+                bases: [
+                    [0, 3200, 3200],
+                    [4, 1600, 3200],
+                ],
+            },
             { start: 6, bases: [[6, 9000, 100]] },
         ),
     );

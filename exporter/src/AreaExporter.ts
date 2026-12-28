@@ -1,31 +1,28 @@
-import { LOCAL_PLAYER_ID, Recording } from "../vendor/mapviewer/replay/Recording";
-import { getFrameAt } from "../vendor/mapviewer/replay/ReplayAnimation";
-import { ReplayFrame, ReplayPlayer, VisibleActor } from "../vendor/mapviewer/replay/ReplayPlayer";
-import { getLocParts } from "../vendor/mapviewer/webgl/replay/LocPlacement";
-import { getLocSize } from "../vendor/rs/scene/RecordedScene";
-import { AreaMap, MapObject, areaScenery } from "./AreaMap";
-import type { ArrayRef, BinaryWriter } from "./BinaryWriter";
-import type { MeshStore } from "./MeshStore";
-import { Mover, MoverData } from "./Mover";
+import type { ReplayFrame } from "../vendor/mapviewer/replay/ReplayPlayer";
+import { ActorExporter } from "./ActorExporter";
+import { AreaMap, areaScenery } from "./AreaMap";
+import type { ArrayRef } from "./BinaryWriter";
+import { GraphicExporter } from "./GraphicExporter";
+import { MoverData, MoverStore } from "./Mover";
 import { OverlayData, OverlayTrack } from "./OverlayTrack";
 import { Overheads } from "./Overheads";
-import type { PictureStore } from "./PictureStore";
-import type { RigStore } from "./RigStore";
-import { Area, TICKS_PER_SECOND } from "./areas";
-import type { GameCache } from "./gameCache";
-import { LocShape, locName, locShape, named, npcSource, playerSource, spotAnimSource } from "./models";
+import { SceneryExporter } from "./SceneryExporter";
+import { StillObjectData, StillObjects } from "./StillObjects";
+import type { Area } from "./areas";
+import type { AreaContext, ExportContext } from "./context";
+import { named } from "./models";
+import { RADIANS_PER_UNIT, TICKS_PER_SECOND, UNITS_PER_TILE } from "./units";
 
-/** 2048 units a turn, clockwise. */
-const RADIANS = Math.PI / 1024;
-const UNITS_PER_TILE = 128;
+/** Of the client in its original, fixed size; for recordings without a camera. */
+const DEFAULT_VIEW_HEIGHT = 334;
 
 export interface AreaData {
     name: string;
     firstTick: number;
     lastTick: number;
-    objects: MapObject[];
+    still: StillObjectData[];
     movers: MoverData[];
-    /** Rows of seven: tick, location, x and z rotation, and focal length in viewport heights. */
+    /** Rows of seven: tick, location, x and z rotation, and focal length in view heights. */
     camera: ArrayRef | null;
     /** RGB of the sky. */
     sky: number;
@@ -36,82 +33,35 @@ export interface AreaData {
     events: { tick: number; text: string }[];
 }
 
-/** Meshes, rigs and the binary file are shared by all areas of a recording. */
-export interface ExportContext {
-    cache: GameCache;
-    recording: Recording;
-    player: ReplayPlayer;
-    meshes: MeshStore;
-    rigs: RigStore;
-    out: BinaryWriter;
-    pictures: PictureStore;
-    /** Meshes of things without a rig, by what they show. */
-    stillMeshes: Map<string, number>;
-}
-
-/** Of the client in its original, fixed size; for recordings without a camera. */
-const DEFAULT_VIEW_HEIGHT = 334;
-
-interface SpotAnim {
-    id: number;
-    /** Identifies this showing of the graphic. */
-    key: string;
-    collection: "Effects" | "Projectiles";
-    startFrame: number;
-    /** Seconds since `startFrame`. */
-    elapsed: number;
-    repeats: boolean;
-    x: number;
-    y: number;
-    z: number;
-    yaw?: number;
-    pitch?: number;
-}
-
+/** Exports one area, by going through every tick of it. */
 export class AreaExporter {
-    private readonly map: AreaMap;
-    private readonly movers = new Map<string, Mover>();
-    private readonly camera: number[] = [];
+    private readonly context: AreaContext;
     private readonly overheads: Overheads;
+    private readonly graphics: GraphicExporter;
+    private readonly actors: ActorExporter;
     private readonly screenOverlays = new OverlayTrack();
-    private readonly projectileIds = new Map<object, number>();
-    /** What shows each graphic, and by kind, what could show another. */
-    private readonly graphics = new Map<string, Mover>();
-    private readonly graphicPools = new Map<string, Mover[]>();
+    private readonly camera: number[] = [];
 
-    constructor(
-        private readonly context: ExportContext,
-        private readonly area: Area,
-    ) {
-        this.overheads = new Overheads(context.cache, context.recording, context.pictures);
-        this.map = new AreaMap(
-            context.cache,
+    constructor(shared: ExportContext, area: Area) {
+        const context = (this.context = {
+            ...shared,
             area,
-            areaScenery(context.player.scenery, area),
-        );
+            map: new AreaMap(shared.cache, area, areaScenery(shared.player.scenery, area)),
+            still: new StillObjects(shared.meshes),
+            movers: new MoverStore(),
+        });
+        this.overheads = new Overheads(shared.cache, shared.recording, shared.pictures);
+        this.graphics = new GraphicExporter(context);
+        this.actors = new ActorExporter(context, this.graphics, this.overheads);
     }
 
     export(name: string): AreaData {
-        const { meshes, out, recording } = this.context;
-        const { firstTick, lastTick } = this.area;
-        const objects = this.map.writeGround(meshes);
-        const scenery = this.map.writeScenery(meshes);
-        objects.push(...scenery.objects);
-        for (const { entity, location } of scenery.animated) {
-            const { id, type, rotation, tileX, tileY, level } = entity;
-            const shape = this.shape(id, type, rotation);
-            if (shape) {
-                const mover = this.mover(
-                    `animated:${tileX},${tileY},${level},${type},${rotation},${id},${location}`,
-                    shape.source.name,
-                    "Animated scenery",
-                );
-                this.showLoc(mover, shape, location, firstTick, lastTick + 1);
-            }
-        }
-        this.addChangingScenery();
+        const { area, out, player, recording, still, movers } = this.context;
+        const { firstTick, lastTick } = area;
+        new SceneryExporter(this.context).export();
         for (let tick = firstTick; tick <= lastTick; tick++) {
-            this.addTick(tick);
+            player.seek(tick / TICKS_PER_SECOND);
+            this.addTick(tick, player.frame);
         }
 
         const start = firstTick / TICKS_PER_SECOND;
@@ -120,11 +70,8 @@ export class AreaExporter {
             name,
             firstTick,
             lastTick,
-            objects,
-            // Those without a path never had a model to show.
-            movers: [...this.movers.values()]
-                .filter((mover) => mover.hasPath)
-                .map((mover) => mover.write(out)),
+            still: still.write(),
+            movers: movers.write(out),
             camera: this.camera.length > 0 ? out.floats(this.camera) : null,
             sky: recording.skyColor.at(start) ?? recording.skyColor.values[0] ?? 0,
             viewHeight: recording.cameraAt(start)?.viewportHeight || DEFAULT_VIEW_HEIGHT,
@@ -135,304 +82,45 @@ export class AreaExporter {
         };
     }
 
-    private mover(key: string, name: string, collection: string): Mover {
-        let mover = this.movers.get(key);
-        if (!mover) {
-            this.movers.set(key, (mover = new Mover(name, collection)));
-        }
-        return mover;
+    private addTick(tick: number, frame: ReplayFrame): void {
+        this.actors.addActors(tick, frame);
+        this.graphics.addTileGraphics(tick, frame);
+        this.graphics.addProjectiles(tick, frame);
+        this.addGroundItems(tick, frame);
+        this.overheads.addBossBar(this.screenOverlays, tick, frame.time);
+        this.addCamera(tick, frame.time);
     }
 
-    private shape(
-        ...[id, type, rotation, ground]: [number, number, number, Parameters<typeof locShape>[5]?]
-    ): LocShape | undefined {
-        const { cache, rigs } = this.context;
-        const isPlayable = (seqId: number) => rigs.timing(seqId) !== undefined;
-        return locShape(cache, id, type, rotation, isPlayable, ground);
-    }
-
-    private showLoc(
-        mover: Mover,
-        shape: LocShape,
-        [x, y, z]: readonly [number, number, number],
-        start: number,
-        end: number,
-    ): void {
-        const { rigs } = this.context;
-        if (shape.seqId === -1) {
-            const mesh = this.stillMesh(shape.source.key, shape.source.name, shape.source.build);
-            if (mesh === -1) {
-                return;
-            }
-            mover.mesh = mesh;
-        } else {
-            const rig = rigs.use(shape.source, shape.seqId);
-            if (rig === undefined) {
-                return;
-            }
-            mover.loop(rig, shape.seqId, start, end);
-        }
-        if (!mover.hasPath) {
-            mover.moveTo(this.area.firstTick, x, y, z, shape.yaw);
-        }
-        mover.show(start, end);
-    }
-
-    private stillMesh(
-        key: string,
-        name: string,
-        build: () => Parameters<MeshStore["add"]>[1] | undefined,
-    ): number {
-        const { stillMeshes, meshes } = this.context;
-        let mesh = stillMeshes.get(key);
-        if (mesh === undefined) {
-            const model = build();
-            mesh = model ? meshes.add(name, model) : -1;
-            stillMeshes.set(key, mesh);
-        }
-        return mesh;
-    }
-
-    /** Scenery that came, went or changed: doors, trees, floors of a fight. */
-    private addChangingScenery(): void {
-        const { cache, player } = this.context;
-        const { baseX, baseY, sizeX, sizeY, firstTick, lastTick, scene } = this.area;
-        const toTick = (seconds: number) => Math.ceil(seconds * TICKS_PER_SECOND - 1e-6);
-        for (const loc of player.scenery.dynamicLocs(scene)) {
-            if (
-                loc.x < baseX ||
-                loc.y < baseY ||
-                loc.x >= baseX + sizeX ||
-                loc.y >= baseY + sizeY
-            ) {
-                continue;
-            }
-            const { times, values } = loc.shownId;
-            values.forEach((id, i) => {
-                const start = Math.max(firstTick, toTick(times[i]));
-                const end = Math.min(lastTick + 1, toTick(times[i + 1] ?? Infinity));
-                if (id === -1 || end <= start) {
-                    return;
-                }
-                const [width, depth] = getLocSize(cache.locTypes.load(id), loc.rotation);
-                const ground = this.map.locGround(loc.x, loc.y, loc.plane, width, depth);
-                const x = loc.x + width / 2;
-                const y = loc.y + depth / 2;
-                getLocParts(loc.type, loc.rotation).forEach((part, index) => {
-                    const shape = this.shape(id, part.type, part.rotation, ground);
-                    if (!shape) {
-                        return;
-                    }
-                    const mover = this.mover(
-                        `changing:${loc.x},${loc.y},${loc.plane},${loc.type},${loc.rotation},${id},${index}`,
-                        locName(cache, id),
-                        "Changing scenery",
-                    );
-                    const location = [
-                        x + part.offsetX / UNITS_PER_TILE - baseX,
-                        y + part.offsetY / UNITS_PER_TILE - baseY,
-                        this.map.groundHeight(x, y, loc.plane),
-                    ] as const;
-                    this.showLoc(mover, shape, location, start, end);
-                });
+    private addGroundItems(tick: number, { groundItems }: ReplayFrame): void {
+        const { area, cache, map, still } = this.context;
+        for (const { itemId, quantity, x, y, plane, start } of groundItems) {
+            const key = `item:${x},${y},${plane},${itemId},${start}`;
+            still.show(key, tick, tick + 1, () => {
+                const [centerX, centerY] = [x + 0.5, y + 0.5];
+                const height = map.groundHeight(centerX, centerY, plane);
+                return {
+                    name: named(cache.objTypes.load(itemId).name, "Item", itemId),
+                    collection: "Ground items",
+                    model: cache.objModels.getModel(itemId, quantity),
+                    location: [centerX - area.baseX, centerY - area.baseY, height],
+                };
             });
         }
     }
 
-    private addTick(tick: number): void {
-        const { player, recording } = this.context;
-        const time = tick / TICKS_PER_SECOND;
-        player.seek(time);
-        const { frame } = player;
-        for (const actor of frame.actors) {
-            // The client shows one of those standing on the same tile.
-            if (!actor.covered) {
-                this.addActor(tick, time, actor);
-            }
-        }
-        this.addEffects(tick, frame);
-        this.addGroundItems(tick, frame);
-
-        this.overheads.addBossBar(this.screenOverlays, tick, time);
-
+    private addCamera(tick: number, time: number): void {
+        const { area, recording } = this.context;
         const view = recording.cameraAt(time);
         if (view) {
             this.camera.push(
                 tick,
-                view.x - this.area.baseX,
-                view.y - this.area.baseY,
+                view.x - area.baseX,
+                view.y - area.baseY,
                 view.height / UNITS_PER_TILE,
-                Math.PI / 2 - view.pitch * RADIANS,
-                view.yaw * RADIANS,
+                Math.PI / 2 - view.pitch * RADIANS_PER_UNIT,
+                view.yaw * RADIANS_PER_UNIT,
                 view.scale / view.viewportHeight,
             );
-        }
-    }
-
-    private addActor(tick: number, time: number, visible: VisibleActor): void {
-        const { cache, rigs } = this.context;
-        const { actor, sample, npcId, appearance, x, y } = visible;
-        const isNpc = npcId !== -1;
-
-        // What it is doing goes before how it stands or walks.
-        const isActing = sample.seqId >= 0;
-        const seqId = isActing ? sample.seqId : sample.poseSeqId;
-        const timing = rigs.timing(seqId);
-        const frame = timing
-            ? isActing
-                ? getFrameAt(cache.seqTypes.load(seqId), sample.seqFrame, time - sample.seqFrameStart)
-                : getFrameAt(cache.seqTypes.load(seqId), 0, time - sample.poseStart)
-            : 0;
-
-        const name = isNpc
-            ? named(cache.npcTypes.load(npcId).name, "NPC", npcId)
-            : actor.isLocal
-              ? "Player"
-              : `Other player ${actor.index}`;
-        const source = isNpc
-            ? npcSource(cache, npcId)
-            : playerSource(cache, appearance!, name, timing ? seqId : -1);
-        const rig = source && rigs.use(source, seqId);
-        const z = this.map.groundHeight(x, y, sample.plane);
-        const yaw = -sample.orientation * RADIANS;
-        if (rig !== undefined) {
-            const mover = this.mover(`actor:${actor.id}`, name, isNpc ? "NPCs" : "Players");
-            mover.isLocalPlayer = actor.id === LOCAL_PLAYER_ID;
-            this.place(mover, tick, x, y, z, yaw);
-            mover.play(tick, rig, timing ? seqId : -1, frame, timing);
-            this.overheads.add(mover.overlays, tick, time, visible);
-        }
-
-        const { spotAnimId, spotAnimStart, spotAnimHeight } = sample.pose;
-        if (spotAnimId >= 0) {
-            this.addSpotAnim(tick, {
-                id: spotAnimId,
-                key: `${actor.id}:${spotAnimStart}`,
-                collection: "Effects",
-                startFrame: 0,
-                elapsed: time - spotAnimStart,
-                repeats: false,
-                x,
-                y,
-                z: z + spotAnimHeight / UNITS_PER_TILE,
-                yaw,
-            });
-        }
-    }
-
-    private place(
-        mover: Mover,
-        tick: number,
-        x: number,
-        y: number,
-        z: number,
-        yaw?: number,
-        pitch?: number,
-    ): void {
-        mover.show(tick);
-        mover.moveTo(tick, x - this.area.baseX, y - this.area.baseY, z, yaw, pitch);
-    }
-
-    private addEffects(tick: number, { time, tileGraphics, projectiles }: ReplayFrame): void {
-        for (const graphic of tileGraphics) {
-            this.addSpotAnim(tick, {
-                id: graphic.spotAnimId,
-                key: `tile:${graphic.x},${graphic.y},${graphic.start}`,
-                collection: "Effects",
-                startFrame: graphic.seqFrame,
-                elapsed: time - graphic.seqFrameStart,
-                repeats: false,
-                x: graphic.x,
-                y: graphic.y,
-                z: graphic.height / UNITS_PER_TILE,
-            });
-        }
-        for (const flight of projectiles) {
-            const { projectile, plane, progress } = flight;
-            let id = this.projectileIds.get(projectile);
-            if (id === undefined) {
-                this.projectileIds.set(projectile, (id = this.projectileIds.size));
-            }
-            const from = this.map.groundHeight(flight.fromX, flight.fromY, plane);
-            const to = this.map.groundHeight(flight.toX, flight.toY, plane);
-            this.addSpotAnim(tick, {
-                id: projectile.spotAnimId,
-                key: `projectile:${id}`,
-                collection: "Projectiles",
-                startFrame: 0,
-                elapsed: time - projectile.start,
-                repeats: true,
-                x: flight.x,
-                y: flight.y,
-                z: from + (to - from) * progress + flight.height / UNITS_PER_TILE,
-                yaw: -flight.yaw * RADIANS,
-                pitch: flight.pitch * RADIANS,
-            });
-        }
-    }
-
-    private addSpotAnim(tick: number, graphic: SpotAnim): void {
-        const { cache, rigs } = this.context;
-        const type = cache.spotAnimTypes.load(graphic.id);
-        const timing = type && rigs.timing(type.sequenceId);
-        const frame = timing
-            ? getFrameAt(
-                  cache.seqTypes.load(type.sequenceId),
-                  graphic.startFrame,
-                  graphic.elapsed,
-                  graphic.repeats,
-              )
-            : 0;
-        // It is over before the recording says so.
-        if (!type || frame === -1) {
-            return;
-        }
-        const rig = rigs.use(spotAnimSource(cache, type), type.sequenceId);
-        if (rig === undefined) {
-            return;
-        }
-        const mover = this.graphicMover(tick, graphic);
-        const yaw = (graphic.yaw ?? 0) - (type.orientation * Math.PI) / 180;
-        this.place(mover, tick, graphic.x, graphic.y, graphic.z, yaw, graphic.pitch);
-        mover.play(tick, rig, timing ? type.sequenceId : -1, frame, timing);
-    }
-
-    /** Reuses what showed the same graphic before: a fight has hundreds of them. */
-    private graphicMover(tick: number, { id, key, collection }: SpotAnim): Mover {
-        const fullKey = `graphic:${id}:${key}`;
-        let mover = this.graphics.get(fullKey);
-        if (!mover) {
-            const group = `${collection}:${id}`;
-            const pool = this.graphicPools.get(group) ?? [];
-            this.graphicPools.set(group, pool);
-            mover = pool.find((other) => other.shownUntil < tick);
-            if (!mover) {
-                mover = this.mover(fullKey, `Graphic ${id}`, collection);
-                pool.push(mover);
-            }
-            this.graphics.set(fullKey, mover);
-        }
-        return mover;
-    }
-
-    private addGroundItems(tick: number, frame: ReplayFrame): void {
-        const { cache } = this.context;
-        for (const { itemId, quantity, x, y, plane, start } of frame.groundItems) {
-            const name = named(cache.objTypes.load(itemId).name, "Item", itemId);
-            const mesh = this.stillMesh(`item:${itemId}:${quantity}`, name, () =>
-                cache.objModels.getModel(itemId, quantity),
-            );
-            if (mesh === -1) {
-                continue;
-            }
-            const mover = this.mover(`item:${x},${y},${plane},${itemId},${start}`, name, "Ground items");
-            if (!mover.hasPath) {
-                mover.mesh = mesh;
-                const [centerX, centerY] = [x + 0.5, y + 0.5];
-                const z = this.map.groundHeight(centerX, centerY, plane);
-                mover.moveTo(tick, centerX - this.area.baseX, centerY - this.area.baseY, z);
-            }
-            mover.show(tick);
         }
     }
 }

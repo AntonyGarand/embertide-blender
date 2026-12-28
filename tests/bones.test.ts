@@ -3,11 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Affine, isSkewed, rotationAndScale, splitSkew } from "../exporter/src/bones";
 
 const affine = (...linear: number[]): Affine =>
-    Float64Array.of(
-        ...linear.slice(0, 3), 0,
-        ...linear.slice(3, 6), 0,
-        ...linear.slice(6, 9), 0,
-    );
+    Float64Array.of(...linear.slice(0, 3), 0, ...linear.slice(3, 6), 0, ...linear.slice(6, 9), 0);
 
 function multiply(a: Affine, b: Affine): number[] {
     const result: number[] = [];

@@ -17,7 +17,9 @@ export class StripTrack {
     /** Tick within the animation that was shown last. */
     private position = 0;
 
-    show(tick: number, rig: number, seqId: number, frame: number, timing?: SeqTiming): void {
+    /** Without timing the model is still. */
+    show(tick: number, rig: number, frame: number, timing?: SeqTiming): void {
+        const seqId = timing?.seqId ?? STILL;
         const strip = this.current;
         if (strip && strip[0] === rig && strip[1] === seqId && strip[3] === tick) {
             const next = this.next(strip, frame, timing);
@@ -33,6 +35,11 @@ export class StripTrack {
         this.position = !timing ? 0 : frame > 0 ? timing.starts[frame] : looped ? 0 : -1;
         this.current = [rig, seqId, tick, tick + 1, this.position];
         this.strips.push(this.current);
+    }
+
+    /** Plays an animation over and over. */
+    loop(start: number, end: number, rig: number, timing: SeqTiming): void {
+        this.strips.push([rig, timing.seqId, start, end, 0]);
     }
 
     private next(strip: Strip, frame: number, timing?: SeqTiming): number | undefined {

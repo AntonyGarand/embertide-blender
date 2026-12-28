@@ -1,4 +1,5 @@
 import type { ArrayRef, BinaryWriter } from "./BinaryWriter";
+import { Span, Spans } from "./Spans";
 
 /** A picture shown over something, or on the screen. */
 export interface OverlayData {
@@ -10,8 +11,7 @@ export interface OverlayData {
     above: number;
     /** Where the origin of the picture goes from there, in pixels right and up. */
     offset: [x: number, y: number];
-    /** Stretches of ticks it is there: first, and one after the last. */
-    visible: [number, number][];
+    visible: Span[];
 }
 
 /** The overlays of something. */
@@ -25,7 +25,10 @@ export interface OverlaySet {
 
 /** Tells for every tick which overlays there are; equal ones are written once. */
 export class OverlayTrack {
-    private readonly entries = new Map<string, OverlayData>();
+    private readonly entries = new Map<
+        string,
+        { overlay: Omit<OverlayData, "visible">; spans: Spans }
+    >();
     private readonly heights: number[] = [];
     private reach = 0;
 
@@ -41,18 +44,16 @@ export class OverlayTrack {
         const key = JSON.stringify(overlay);
         let entry = this.entries.get(key);
         if (!entry) {
-            this.entries.set(key, (entry = { ...overlay, visible: [] }));
+            this.entries.set(key, (entry = { overlay, spans: new Spans() }));
         }
-        const last = entry.visible[entry.visible.length - 1];
-        if (last && last[1] >= tick) {
-            last[1] = tick + 1;
-        } else {
-            entry.visible.push([tick, tick + 1]);
-        }
+        entry.spans.add(tick, tick + 1);
     }
 
     get overlays(): OverlayData[] {
-        return [...this.entries.values()];
+        return [...this.entries.values()].map(({ overlay, spans }) => ({
+            ...overlay,
+            visible: spans.list,
+        }));
     }
 
     write(out: BinaryWriter): OverlaySet | null {

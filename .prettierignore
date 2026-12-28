@@ -1,0 +1,6 @@
+# Kept as they were copied, to be easy to compare.
+/exporter/vendor/
+/addon/exporter.mjs
+/dist/
+/out/
+package-lock.json

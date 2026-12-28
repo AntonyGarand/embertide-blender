@@ -1,10 +1,20 @@
 import type { ArrayRef, BinaryWriter } from "./BinaryWriter";
-import type { SeqTiming } from "./SeqTiming";
 import { OverlaySet, OverlayTrack } from "./OverlayTrack";
+import type { SeqTiming } from "./SeqTiming";
+import { Spans } from "./Spans";
 import { Strip, StripTrack } from "./StripTrack";
 
+/** A place and the way something faces there, in tiles and radians. */
+export interface Placement {
+    x: number;
+    y: number;
+    z: number;
+    yaw?: number;
+    pitch?: number;
+}
+
 /** Tick, location, yaw and pitch. */
-type Key = [tick: number, x: number, y: number, z: number, yaw: number, pitch: number];
+export type Key = [tick: number, x: number, y: number, z: number, yaw: number, pitch: number];
 
 /** Farthest a left-out key may be from the line between its neighbours. */
 const TOLERANCE = 1e-4;
@@ -15,22 +25,18 @@ export interface MoverData {
     isLocalPlayer: boolean;
     /** Keys of six numbers: tick, location, yaw and pitch. */
     path: ArrayRef;
-    /** Stretches of ticks it is there: first, and one after the last. */
-    visible: [number, number][];
+    /** What it shows at each tick it is there. */
     strips: Strip[];
-    /** Mesh it shows if it has no rig. */
-    mesh: number | null;
     /** Pictures over it, if it ever has any. */
     overlays: OverlaySet | null;
 }
 
-/** Something that comes, goes, moves or plays animations. */
+/** Something that moves or plays animations. */
 export class Mover {
     isLocalPlayer = false;
-    mesh?: number;
     readonly overlays = new OverlayTrack();
     private readonly keys: Key[] = [];
-    private readonly visible: [number, number][] = [];
+    private readonly spans = new Spans();
     private readonly track = new StripTrack();
 
     constructor(
@@ -38,35 +44,29 @@ export class Mover {
         readonly collection: string,
     ) {}
 
-    show(tick: number, until = tick + 1): void {
-        const last = this.visible[this.visible.length - 1];
-        if (last && last[1] >= tick) {
-            last[1] = Math.max(last[1], until);
-        } else {
-            this.visible.push([tick, until]);
+    /** Shows it at a tick, in a frame of an animation; without timing the model is still. */
+    show(tick: number, at: Placement, rig: number, frame: number, timing?: SeqTiming): void {
+        this.spans.add(tick, tick + 1);
+        this.moveTo(tick, at);
+        this.track.show(tick, rig, frame, timing);
+    }
+
+    /** Shows it in one place, playing an animation over and over. */
+    loop(start: number, end: number, at: Placement, rig: number, timing: SeqTiming): void {
+        this.spans.add(start, end);
+        if (this.keys.length === 0) {
+            this.moveTo(start, at);
         }
+        this.track.loop(start, end, rig, timing);
     }
 
-    moveTo(tick: number, x: number, y: number, z: number, yaw = 0, pitch = 0): void {
+    private moveTo(tick: number, { x, y, z, yaw = 0, pitch = 0 }: Placement): void {
         this.keys.push([tick, x, y, z, yaw, pitch]);
-    }
-
-    play(tick: number, rig: number, seqId: number, frame: number, timing?: SeqTiming): void {
-        this.track.show(tick, rig, seqId, frame, timing);
-    }
-
-    /** Plays an animation over and over. */
-    loop(rig: number, seqId: number, start: number, end: number): void {
-        this.track.strips.push([rig, seqId, start, end, 0]);
     }
 
     /** The tick after the last one it is there. */
     get shownUntil(): number {
-        return this.visible[this.visible.length - 1]?.[1] ?? -Infinity;
-    }
-
-    get hasPath(): boolean {
-        return this.keys.length > 0;
+        return this.spans.end;
     }
 
     write(out: BinaryWriter): MoverData {
@@ -75,43 +75,57 @@ export class Mover {
             collection: this.collection,
             isLocalPlayer: this.isLocalPlayer,
             path: out.floats(simplifyPath(this.keys).flat()),
-            visible: this.visible,
             strips: this.track.strips,
-            mesh: this.mesh ?? null,
             overlays: this.overlays.write(out),
         };
     }
 }
 
+/** The movers of an area, by keys that tell them apart. */
+export class MoverStore {
+    private readonly movers = new Map<string, Mover>();
+
+    get(key: string, name: string, collection: string): Mover {
+        let mover = this.movers.get(key);
+        if (!mover) {
+            this.movers.set(key, (mover = new Mover(name, collection)));
+        }
+        return mover;
+    }
+
+    write(out: BinaryWriter): MoverData[] {
+        return [...this.movers.values()].map((mover) => mover.write(out));
+    }
+}
+
 /** Leaves out keys on a straight line between others, and turns the short way round. */
 export function simplifyPath(keys: Key[]): Key[] {
-    let yaw: number | undefined;
-    const unwound = keys.map((key): Key => {
-        let next = key[4];
-        if (yaw !== undefined) {
-            next -= Math.round((next - yaw) / (2 * Math.PI)) * 2 * Math.PI;
-        }
-        yaw = next;
-        return [key[0], key[1], key[2], key[3], next, key[5]];
-    });
-
+    const path = unwindTurns(keys);
     const result: Key[] = [];
-    unwound.forEach((key, i) => {
-        const [previous, next] = [result[result.length - 1], unwound[i + 1]];
+    path.forEach((key, i) => {
+        const [previous, next] = [result[result.length - 1], path[i + 1]];
         // A gap in time is a jump, so its two sides both have to stay.
         const isContinuous =
-            previous && next && unwound[i - 1][0] === key[0] - 1 && next[0] === key[0] + 1;
-        if (isContinuous) {
-            const f = (key[0] - previous[0]) / (next[0] - previous[0]);
-            const isOnLine = key.every(
-                (value, k) =>
-                    k === 0 || Math.abs(previous[k] + (next[k] - previous[k]) * f - value) < TOLERANCE,
-            );
-            if (isOnLine) {
-                return;
-            }
+            previous && next && path[i - 1][0] === key[0] - 1 && next[0] === key[0] + 1;
+        if (!isContinuous || !isBetween(key, previous, next)) {
+            result.push(key);
         }
-        result.push(key);
     });
     return result;
+}
+
+function unwindTurns(keys: Key[]): Key[] {
+    const fullTurn = 2 * Math.PI;
+    let last = keys[0]?.[4] ?? 0;
+    return keys.map(([tick, x, y, z, yaw, pitch]) => {
+        last = yaw - Math.round((yaw - last) / fullTurn) * fullTurn;
+        return [tick, x, y, z, last, pitch];
+    });
+}
+
+function isBetween(key: Key, from: Key, to: Key): boolean {
+    const part = (key[0] - from[0]) / (to[0] - from[0]);
+    return key.every(
+        (value, i) => Math.abs(from[i] + (to[i] - from[i]) * part - value) < TOLERANCE,
+    );
 }

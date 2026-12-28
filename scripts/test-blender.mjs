@@ -60,7 +60,9 @@ try {
                 ...["tests/blender/check_poses.py", "--", process.cwd(), output, blend],
             ]);
             const passed = checked.includes("ALL POSES MATCH");
-            const report = checked.split("\n").filter((line) => /^(CHECK|FAILED|ALL|\d+ failed)/.test(line));
+            const report = checked
+                .split("\n")
+                .filter((line) => /^(CHECK|FAILED|ALL|\d+ failed)/.test(line));
             // Without a verdict it broke down, so everything it said matters.
             const finished = passed || checked.includes("FAILED");
             console.log([`== ${name}`, exported, ...(finished ? report : [checked])].join("\n"));

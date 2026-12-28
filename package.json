@@ -5,10 +5,14 @@
     "description": "Blender add-on that imports 3D Replay Recorder (Embertide) recordings of Old School RuneScape",
     "license": "BSD-2-Clause",
     "type": "module",
-    "engines": { "node": ">=20" },
+    "engines": {
+        "node": ">=20"
+    },
     "scripts": {
         "build": "node scripts/build.mjs",
         "check": "tsc",
+        "format": "prettier --write . && uvx ruff@0.14 format",
+        "lint": "prettier --check . && uvx ruff@0.14 check && uvx ruff@0.14 format --check",
         "test": "vitest run",
         "test:blender": "node scripts/test-blender.mjs"
     },
@@ -22,8 +26,9 @@
     "devDependencies": {
         "@types/node": "^24.0.0",
         "@types/pako": "^2.0.3",
-        "adm-zip": "^0.5.16",
+        "adm-zip": "^0.6.1",
         "esbuild": "^0.28.0",
+        "prettier": "^3.10.3",
         "typescript": "^6.0.3",
         "vitest": "^4.1.9"
     }

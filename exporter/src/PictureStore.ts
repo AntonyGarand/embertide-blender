@@ -48,7 +48,9 @@ export class PictureStore {
     get(key: string, create: () => Part[]): number {
         let id = this.ids.get(key);
         if (id === undefined) {
-            const parts = create().filter(({ sprite }) => sprite.pixelWidth * sprite.pixelHeight > 0);
+            const parts = create().filter(
+                ({ sprite }) => sprite.pixelWidth * sprite.pixelHeight > 0,
+            );
             id = parts.length > 0 ? this.pictures.push(this.write(parts)) - 1 : -1;
             this.ids.set(key, id);
         }
