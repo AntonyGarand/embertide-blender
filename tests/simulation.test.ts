@@ -37,6 +37,16 @@ function character(id: string, x: number, y: number, changes: Partial<Character>
     };
 }
 
+/** What Jagex calls some of the doors. */
+const SCENERY_NAMES: Record<number, string> = {
+    300: "fencegate_l",
+    301: "fencegate_r",
+    302: "openfencegate_l",
+    303: "openfencegate_r",
+    401: "opencastledoubledoorl",
+    403: "opencastledoubledoorr",
+};
+
 const DEFAULTS = {
     walk: { x: 0, y: 0, plane: 0, run: false, speed: 0 },
     attack: { target: "", times: 0, run: false, spell: "", damage: [1], projectile: MISSING },
@@ -95,6 +105,7 @@ function play(
         stage,
         timing,
         height: () => 0,
+        sceneryName: (id: number) => SCENERY_NAMES[id] ?? "",
         terrain: (all: MapChange[]) => {
             changes.splice(0, changes.length, ...all);
             return terrainOf(rows);
@@ -312,6 +323,42 @@ describe("doors", () => {
         expect(changes.map(({ after }) => after)).toEqual([
             [101, 0, 1, 9, 10, 0],
             [201, 0, 3, 9, 9, 0],
+        ]);
+    });
+
+    it("turn on one post when they are a fence gate", () => {
+        // As it is on the map of the farm in Lumbridge, where it is open.
+        const closed: MapLoc[] = [
+            [300, 0, 2, 9, 11, 0],
+            [301, 0, 2, 9, 10, 0],
+        ];
+        const open: MapLoc[] = [
+            [302, 0, 1, 10, 11, 0],
+            [303, 0, 1, 11, 11, 0],
+        ];
+        const use = (action: string, from: MapLoc[], to: MapLoc[]) => {
+            const objects = from.map((loc, i) => ({ loc, into: to[i][0] }));
+            // Whichever half is clicked.
+            return [objects, [...objects].reverse()].map((halves) => {
+                const steps = [step("use", "hero", { action, objects: halves })];
+                const { changes } = play([character("hero", 12, 9)], steps);
+                return changes.map(({ after }) => after).sort((a, b) => a![0] - b![0]);
+            });
+        };
+        expect(use("Open", closed, open)).toEqual([open, open]);
+        expect(use("Close", open, closed)).toEqual([closed, closed]);
+    });
+
+    it("meet again when they were open from the start", () => {
+        const objects: { loc: MapLoc; into: number }[] = [
+            { loc: [403, 0, 1, 9, 10, 0], into: 402 },
+            { loc: [401, 0, 3, 9, 9, 0], into: 400 },
+        ];
+        const steps = [step("use", "hero", { action: "Close", objects })];
+        const { changes } = play([character("hero", 9, 12)], steps);
+        expect(changes.map(({ after }) => after)).toEqual([
+            [402, 0, 0, 10, 10, 0],
+            [400, 0, 0, 10, 9, 0],
         ]);
     });
 

@@ -204,7 +204,7 @@ class RUNESCAPE_OT_use(bpy.types.Operator):
         outcome = {number: "STAYS", GONE: "GOES"}.get(result, "CHANGES")
         # What was just taken out isn't in its place before that.
         context.view_layer.update()
-        partner = find_partner(context.scene, piece, is_alike)
+        partner = find_partner(context.scene, piece, is_alike, self.action == CLOSE)
         step = add_step(
             context.scene,
             *("use", actor),

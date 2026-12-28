@@ -5,7 +5,7 @@ import { directionTo } from "./ClientActor";
 import type { Performance } from "./Performance";
 import type { Errand, Performer, StepTimes } from "./Performer";
 import type { Travel } from "./Travel";
-import { closed, isDoor, isMirroredHalf, opened } from "./doors";
+import { closed, isDoor, opened, tileBehind } from "./doors";
 import { LocModelType } from "../../vendor/rs/config/loctype/LocModelType";
 import { WEAPON_SLOT, wornItems } from "./playerLook";
 import type { Look, StepOf, Tile, UseStep, UsedObject } from "./scenario";
@@ -145,7 +145,7 @@ export class Interactions {
         }
         if (isDoor(loc)) {
             // From its other side as well.
-            const [, , , otherX, otherY] = opened(loc, false);
+            const [otherX, otherY] = tileBehind(loc);
             return x === otherX && y === otherY;
         }
         return !this.show.terrain.hasWall({ x, y, plane }, dx, dy);
@@ -158,7 +158,7 @@ export class Interactions {
             const key = loc.join();
             const before = this.currentOf(loc);
             const isBack = this.changed.has(key);
-            const after = isBack ? loc : this.resultOf(step, object, step.objects[1 - i]?.loc, i);
+            const after = isBack ? loc : this.resultOf(step, i);
             if (after === before) {
                 return;
             }
@@ -183,25 +183,25 @@ export class Interactions {
         }
     }
 
-    private resultOf(
-        { action }: UseStep,
-        { loc, into }: UsedObject,
-        other: MapLoc | undefined,
-        index: number,
-    ): MapLoc | null {
-        const [id, ...place] = loc;
+    /** What one of the objects of a step turns into, and where that is. */
+    private resultOf({ action, objects }: UseStep, index: number): MapLoc | null {
+        const { loc, into } = objects[index];
         if (into === NOTHING) {
             return null;
         }
-        if (isDoor(loc)) {
-            if (/^open|^unlock/i.test(action)) {
-                return opened([into, ...place], isMirroredHalf(loc, other));
-            }
-            if (/^close|^shut/i.test(action)) {
-                return closed([into, ...place], index > 0);
-            }
+        const [, ...place] = isDoor(loc) ? this.swing(action, objects)[index] : loc;
+        const isSame = into === loc[0] && place.every((value, i) => value === loc[i + 1]);
+        return isSame ? loc : [into, ...place];
+    }
+
+    /** Where doors are after an action. */
+    private swing(action: string, objects: UsedObject[]): MapLoc[] {
+        const { sceneryName } = this.show.world;
+        const doors = objects.map(({ loc }) => ({ loc, name: sceneryName(loc[0]) }));
+        if (/^open|^unlock/i.test(action)) {
+            return opened(doors);
         }
-        return into === id ? loc : [into, ...place];
+        return /^close|^shut/i.test(action) ? closed(doors) : objects.map(({ loc }) => loc);
     }
 
     /** To another floor, next to where the ladder comes out. */

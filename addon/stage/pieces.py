@@ -98,24 +98,30 @@ def take_out(scene: bpy.types.Scene, index: int) -> bpy.types.Object | None:
     return root
 
 
-def find_partner(scene: bpy.types.Scene, piece, fits) -> bpy.types.Object | None:
+def find_partner(
+    scene: bpy.types.Scene, piece, fits, is_open: bool = False
+) -> bpy.types.Object | None:
     """
     The other half of a double door or a gate, taken out of the map if it is still in it.
-    `fits` tells whether something with an ID can be that.
+    `fits` tells whether something with an ID can be that. Those of an open double door are
+    turned away from each other.
     """
     number, shape, turns, x, y, plane = loc_of(map_of(scene), piece)
     if shape != WALL:
         return None
     # Walls are at the west, north, east and south of their tile.
     along = (0, 1) if turns % 2 == 0 else (1, 0)
-    tiles = [(x + side * along[0], y + side * along[1]) for side in (-1, 1)]
+    places = [(turns, x + side * along[0], y + side * along[1]) for side in (-1, 1)]
+    if is_open:
+        to_x, to_y = ((1, 0), (0, -1), (-1, 0), (0, 1))[turns]
+        places.append(((turns + 2) % 4, x + to_x, y + to_y))
 
     def is_half(loc) -> bool:
-        other, *place = loc[:3]
+        other, other_shape, *place, other_plane = loc[:6]
         return (
-            place == [shape, turns]
-            and tuple(loc[3:5]) in tiles
-            and loc[5] == plane
+            other_shape == shape
+            and tuple(place) in places
+            and other_plane == plane
             and other != number
             and fits(other)
         )

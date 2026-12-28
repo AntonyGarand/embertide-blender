@@ -20,6 +20,8 @@ export interface World {
     /** Where one can walk, given what of the map changed so far. */
     terrain(changes: MapChange[]): Terrain;
     height(tile: Tile): number;
+    /** What the game's makers call an object of the map; empty if that isn't known. */
+    sceneryName(id: number): string;
 }
 
 interface Event {

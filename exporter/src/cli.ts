@@ -93,7 +93,7 @@ async function run(
         return `Exported ${title}\n`;
     }
     if (command === "scenario" && subject) {
-        const { areas, scenario } = exportScenario(subject, cache, output);
+        const { areas, scenario } = await exportScenario(subject, cache, output);
         return [`Exported ticks: ${areas[0].lastTick + 1}`, ...scenario.messages, ""].join("\n");
     }
     if (command === "catalog") {

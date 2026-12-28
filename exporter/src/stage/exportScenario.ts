@@ -5,6 +5,7 @@ import { AreaExporter } from "../AreaExporter";
 import { AreaMap } from "../AreaMap";
 import { Library } from "../Library";
 import { colorsOf } from "../MeshStore";
+import { loadInternalNames } from "../catalog/names";
 import { createContext } from "../createContext";
 import type { SceneFile } from "../exportRecording";
 import { openGameCache } from "../gameCache";
@@ -14,6 +15,7 @@ import { Simulation, type StepResult } from "./Simulation";
 import { Stage, areaOf } from "./Stage";
 import { Terrain } from "./Terrain";
 import { Wardrobe } from "./Wardrobe";
+import { isDoor } from "./doors";
 import type { MapLoc } from "../AreaMap";
 import type { MapChange, Scenario, Step } from "./scenario";
 import { sceneryOf } from "./sceneryOf";
@@ -42,7 +44,11 @@ export interface ScenarioFile extends SceneFile {
 const MAX_COLORS = 24;
 
 /** Plays a scenario, and writes everything that moves in it. The map isn't. */
-export function exportScenario(file: string, directory: string, output: string): ScenarioFile {
+export async function exportScenario(
+    file: string,
+    directory: string,
+    output: string,
+): Promise<ScenarioFile> {
     const scenario: Scenario = JSON.parse(fs.readFileSync(file, "utf8"));
     const { map: stageMap, characters, music } = scenario;
     const cache = openGameCache(directory);
@@ -57,6 +63,8 @@ export function exportScenario(file: string, directory: string, output: string):
             LocLoadType.NO_MODELS,
         );
     const map = buildMap([]);
+    const hasDoors = scenario.steps.some((step) => objectsOf(step).some(isDoor));
+    const names = hasDoors ? (await loadInternalNames()).scenery : [];
 
     const { clientTicks, steps, routes, absences, messages } = new Simulation(scenario, {
         cache,
@@ -66,6 +74,7 @@ export function exportScenario(file: string, directory: string, output: string):
         terrain: (changes) =>
             Terrain.of(changes.length > 0 ? buildMap(changes) : map, areaOf(stageMap, 1)),
         height: ({ x, y, plane }) => map.groundHeight(x + 0.5, y + 0.5, plane) * UNITS_PER_TILE,
+        sceneryName: (id) => names[id] ?? "",
     }).run();
     stage.finish(clientTicks);
 
