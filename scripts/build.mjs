@@ -2,6 +2,7 @@
 import AdmZip from "adm-zip";
 import { build } from "esbuild";
 import fs from "fs";
+import path from "path";
 
 const ADDON = "addon";
 const { version } = JSON.parse(fs.readFileSync("package.json", "utf8"));
@@ -27,9 +28,10 @@ await build({
 });
 
 const zip = new AdmZip();
-for (const name of fs.readdirSync(ADDON)) {
+for (const name of fs.readdirSync(ADDON, { recursive: true })) {
     if (/\.(py|toml|mjs)$/.test(name)) {
-        zip.addLocalFile(`${ADDON}/${name}`);
+        const { dir } = path.parse(name);
+        zip.addLocalFile(path.join(ADDON, name), dir.replaceAll(path.sep, "/"));
     }
 }
 zip.addLocalFile("LICENSE");

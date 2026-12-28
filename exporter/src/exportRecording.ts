@@ -1,13 +1,11 @@
 import fs from "fs";
 
-import type { Camera } from "../vendor/mapviewer/Camera";
 import type { Recording } from "../vendor/mapviewer/replay/Recording";
 import { readRecording } from "../vendor/mapviewer/replay/RecordingReader";
-import { ReplayPlayer } from "../vendor/mapviewer/replay/ReplayPlayer";
 import { type AreaData, AreaExporter } from "./AreaExporter";
 import { Library, type LibraryData } from "./Library";
 import { splitAreas } from "./areas";
-import type { ExportContext } from "./context";
+import { createContext } from "./createContext";
 import { openGameCache } from "./gameCache";
 import { TICKS_PER_SECOND } from "./units";
 
@@ -34,15 +32,7 @@ export async function exportRecording(options: ExportOptions): Promise<SceneFile
     const recording = await openRecording(options.recording);
     const cache = openGameCache(options.cache, recording.revision);
     const library = new Library(cache, options.output);
-    const context: ExportContext = {
-        ...library,
-        cache,
-        recording,
-        // It only moves a camera when it is told to update.
-        player: new ReplayPlayer(recording, cache.npcTypes, {
-            pos: [0, 0, 0],
-        } as unknown as Camera),
-    };
+    const context = createContext(cache, library, recording);
 
     const areas = splitAreas(recording);
     if (options.area !== undefined && !areas[options.area - 1]) {

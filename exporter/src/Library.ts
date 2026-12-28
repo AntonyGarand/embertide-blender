@@ -9,7 +9,7 @@ import type { GameCache } from "./gameCache";
 import { TICKS_PER_SECOND } from "./units";
 
 /** Goes up whenever what is written changes; the add-on checks it. */
-export const FORMAT_VERSION = 5;
+export const FORMAT_VERSION = 6;
 
 export interface LibraryData {
     version: number;

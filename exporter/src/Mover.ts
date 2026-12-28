@@ -23,6 +23,10 @@ export interface MoverData {
     name: string;
     collection: string;
     isLocalPlayer: boolean;
+    /** Tells apart the characters of a scenario. */
+    actor?: string;
+    /** Which of the map's objects it is. */
+    loc?: number;
     /** Keys of six numbers: tick, location, yaw and pitch. */
     path: ArrayRef;
     /** What it shows at each tick it is there. */
@@ -34,6 +38,8 @@ export interface MoverData {
 /** Something that moves or plays animations. */
 export class Mover {
     isLocalPlayer = false;
+    actor?: string;
+    loc?: number;
     readonly overlays = new OverlayTrack();
     private readonly keys: Key[] = [];
     private readonly spans = new Spans();
@@ -74,6 +80,8 @@ export class Mover {
             name: this.name,
             collection: this.collection,
             isLocalPlayer: this.isLocalPlayer,
+            actor: this.actor,
+            loc: this.loc,
             path: out.floats(simplifyPath(this.keys).flat()),
             strips: this.track.strips,
             overlays: this.overlays.write(out),

@@ -59,6 +59,18 @@ def _add_camera(scene: AreaScene, name: str):
     return scene.add(COLLECTION, name, lens)
 
 
+def hide_helpers(scene: bpy.types.Scene, things) -> None:
+    """
+    Closes the eyes of what only moves something else: skeletons, and empties that hold
+    several parts. They still do that, and the eyes in the outliner show them again.
+    """
+    [layer, *_] = scene.view_layers
+    layer.update()
+    for thing in things:
+        if thing.type in ("ARMATURE", "EMPTY") and thing.visible_get(view_layer=layer):
+            thing.hide_set(True, view_layer=layer)
+
+
 def add_sun(scene: AreaScene, strength: float) -> None:
     light = bpy.data.lights.new(scene.labelled("Sun"), "SUN")
     light.energy = strength

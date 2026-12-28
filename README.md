@@ -11,6 +11,9 @@ which RuneLite already keeps on your computer.
 It also has a catalogue of those files, to import any NPC, object, item, effect,
 interface, texture or sound without a recording.
 
+And it makes scenarios: open any place in the world, put characters in it, and tell them
+what to do. They go about it by the rules of the game, unless you say otherwise.
+
 ## What you get
 
 - The map with its textures, and scenery that moves or changes, like doors, trees and
@@ -94,8 +97,59 @@ what is in the game's files.
 The names of most things are those the makers use, like `dragon_attack`. Only NPCs, scenery,
 items and music also have the names players know.
 
+### Scenarios
+
+Scenarios are made in the _RS Scenario_ tab, next to that of the catalogue.
+
+**Map.** Find a place in the catalogue, like Varrock, and open it. _New Map_ makes one around
+any tile, or an empty floor. _Highest Floor_ hides roofs while you work, and _Obstacles_
+shows where nobody can walk.
+
+- _Take Out of the Map_ makes the tree, wall or door you click an object of its own, to
+  move, turn or delete. _Place on the Map_ in the catalogue adds new ones.
+- Characters walk around what you put there, and through where something was. _Snap to
+  Tiles_ puts objects where the game could have them.
+
+**Characters.** Add a player or an NPC with a click on the tile where they start. Players
+wear and hold what you list. The ring at their feet is their handle: move and turn that to
+have them start elsewhere. Clicking the character selects it.
+
+**Steps.** Each step is something that a character does: walk, attack, say something, play an
+animation, cast a spell, open a door and so on. By default it starts when their last step
+is done. It can also start with or after the step above it, whoever does that, or at a set
+tick. Selecting a step shows the moment that it starts.
+
+After every change the scenario is played again, which takes some seconds. Turn off the button
+next to _Update_ to do that by hand.
+
+By default the rules of the game count:
+
+- Everything happens on tiles, and in ticks of 0.6 seconds. Characters find their own way
+  around walls and water. NPCs don't, so they can get stuck behind things.
+- Weapons and spells have their own animations, range and speed, and arrows and spells take
+  longer to hit from farther away. Damage depends on levels and gear, with luck from the
+  _Seed_. Who gets attacked fights back, and dies without hitpoints.
+
+There is a way out of each of them:
+
+- A step can _Ignore the Rules_: it goes in a straight line, at any speed, and starts at any
+  moment.
+- An attack can have its own damage, animation and projectile. How a character stands,
+  walks, blocks and dies can be chosen as well, and so can the colours of their model.
+- _Stand Anywhere_ leaves a handle where you put it. Resize or animate it, and the character
+  does all of their steps along with that.
+- _Turn into Ordinary Objects_ takes a character out of the scenario with all of their
+  keyframes, to change in any way you like.
+
+What a scenario makes is replaced when it is played again, so changes to that get lost. The
+map, handles, cameras and all that you add stay. To have something go along with a
+character, like a light, parent it to their _body_ in the Characters collection.
+
 ## Limits
 
+- Scenarios leave out prayers, potions and special attacks. The game keeps how NPCs fight
+  to its servers: their animations and sounds are found by their names, and they only fight
+  up close. Choose others under _Fighting_, or give an attack a projectile.
 - Playback in the viewport can be slower than real time on a slow computer. Hiding the
   Effects and Projectiles collections helps. Renders aren't affected.
 - Newer, skeletal animations aren't mixed with running: the legs follow the animation.
@@ -118,6 +172,10 @@ items and music also have the names players know.
 scene as JSON with a binary file for the big arrays. `npm run build` bundles it into the
 add-on. `addon/` is the Python that runs it and builds the scene.
 
+A scenario is played in `exporter/src/stage/`: a small version of the game's server decides
+what happens in each tick, and one of its client how that looks. The result is written like
+a recording, so it goes the same way from there. `addon/stage/` has the panels.
+
 The game animates by moving, turning and stretching groups of vertices. Each group
 becomes a bone. Stretching something turned skews it, which a bone can't do, so such
 groups get a second bone.
@@ -139,12 +197,14 @@ npm test         # unit tests
 npm run lint     # style, needs uv (https://docs.astral.sh/uv) for the Python
 npm run format   # fixes most of what lint finds
 npm run test:blender -- recording.e4d --blender <path to blender>
+npm run test:stage -- --blender <path to blender>
 ```
 
-The last one builds a recording in Blender, and compares the vertices of every rig, and
+`test:blender` builds a recording in Blender, and compares the vertices of every rig, and
 of all there is at moments throughout the recording, with where the game's own code
 puts them. It also checks where overlays are on the screen. `--save <directory>` keeps
-the scenes.
+the scenes. `test:stage` makes scenarios with the buttons of the add-on, and checks what
+comes of them. Both need the game's files.
 
 `node scripts/update-data.mjs` downloads the names and the areas of the music again, after
 an update of the game. See [exporter/data](exporter/data/README.md).
@@ -162,6 +222,9 @@ Where music plays comes from the [Old School RuneScape Wiki](https://oldschool.r
 That file, `exporter/data/musicAreas.json`, is under
 [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/), which doesn't allow
 commercial use. It is also in the add-on that you build.
+
+Making scenarios was inspired by [Creator's Kit](https://github.com/ScreteMonge/creators-kit),
+a RuneLite plugin by ScreteMonge.
 
 Old School RuneScape and its models, textures, animations, sounds and music belong to
 Jagex. None are in

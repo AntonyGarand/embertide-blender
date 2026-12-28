@@ -71,6 +71,8 @@ export class ObjType extends Type {
 
     op27: number;
 
+    category: number;
+
     note: number;
     noteTemplate: number;
 
@@ -132,6 +134,7 @@ export class ObjType extends Type {
         this.femaleWearYOffset = 0;
         this.femaleWearZOffset = 0;
         this.op27 = -1;
+        this.category = -1;
         this.note = -1;
         this.noteTemplate = -1;
         this.resizeX = 128;
@@ -301,7 +304,7 @@ export class ObjType extends Type {
         } else if (opcode === 93) {
             this.femaleHeadModel2 = this.readModelId(buffer);
         } else if (opcode === 94) {
-            buffer.readUnsignedShort();
+            this.category = buffer.readUnsignedShort();
         } else if (opcode === 95) {
             this.zan2d = buffer.readUnsignedShort();
         } else if (opcode === 96) {

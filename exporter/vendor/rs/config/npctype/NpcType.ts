@@ -74,9 +74,13 @@ export class NpcType extends Type {
 
     params!: ParamsMap;
 
+    /** Attack, defence, strength, hitpoints, ranged and magic. */
+    stats: number[];
+
     constructor(id: number, cacheInfo: CacheInfo) {
         super(id, cacheInfo);
         this.name = "null";
+        this.stats = [1, 1, 1, 1, 1, 1];
         this.size = 1;
         this.idleSeqId = -1;
         this.turnLeftSeqId = -1;
@@ -210,8 +214,7 @@ export class NpcType extends Type {
                 this.chatheadModelIds[i] = buffer.readInt();
             }
         } else if (opcode >= 74 && opcode <= 79) {
-            // stats
-            buffer.readUnsignedShort();
+            this.stats[opcode - 74] = buffer.readUnsignedShort();
         } else if (opcode === 93) {
             this.drawMapDot = false;
         } else if (opcode === 95) {

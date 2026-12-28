@@ -1,9 +1,11 @@
 import type { ContourGroundInfo } from "../vendor/rs/config/loctype/LocModelLoader";
 import { LocModelType } from "../vendor/rs/config/loctype/LocModelType";
+import type { NpcType } from "../vendor/rs/config/npctype/NpcType";
 import type { SpotAnimType } from "../vendor/rs/config/spotanimtype/SpotAnimType";
 import { Model } from "../vendor/rs/model/Model";
 import { withSeqHandItems } from "../vendor/rs/player/PlayerComposition";
 import type { AppearanceChange } from "../vendor/mapviewer/replay/Recording";
+import type { ColorChanges } from "./MeshStore";
 import type { RigSource } from "./RigStore";
 import type { GameCache } from "./gameCache";
 
@@ -20,16 +22,22 @@ const toScale = (width: number, height: number): [number, number, number] => [
     height / 128,
 ];
 
+/** The same model with some colours replaced. */
+export const withColors = (source: RigSource, colors: ColorChanges): RigSource => ({
+    ...source,
+    key: colors.size > 0 ? `${source.key}#${JSON.stringify([...colors])}` : source.key,
+    colors,
+});
+
+/** What an NPC is for a new player: some change with quests and the like. */
+export function shownNpc({ npcTypes, vars }: GameCache, npcId: number): NpcType | undefined {
+    const type = npcTypes.load(npcId);
+    return type.transforms ? type.transform(vars, npcTypes) : type;
+}
+
 export function npcSource(cache: GameCache, npcId: number): RigSource | undefined {
-    let type = cache.npcTypes.load(npcId);
-    if (type.transforms) {
-        const shown = type.transform(cache.vars, cache.npcTypes);
-        if (!shown) {
-            return undefined;
-        }
-        type = shown;
-    }
-    if (!type.modelIds) {
+    const type = shownNpc(cache, npcId);
+    if (!type?.modelIds) {
         return undefined;
     }
     return {

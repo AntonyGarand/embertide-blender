@@ -6,6 +6,9 @@ import numpy as np
 from .materials import ALBEDO, FADE_GROUP, SHADED, UV_MAP, Materials
 from .scene_data import LibraryData
 
+# Of the faces of a map, or an object: which of the map's objects it is of, or -1.
+LOC = "osrs_loc"
+
 
 class Meshes:
     """Makes each mesh when it is first used."""
@@ -29,6 +32,9 @@ class Meshes:
             set_corner_colors(mesh, name, array(colors).astype("f4") / 255)
         if source["uvs"]:
             mesh.uv_layers.new(name=UV_MAP).uv.foreach_set("vector", array(source["uvs"]))
+
+        if source["locs"]:
+            mesh.attributes.new(LOC, "INT", "FACE").data.foreach_set("value", array(source["locs"]))
 
         fade_groups = np.zeros(len(mesh.polygons), "f4")
         for number, fade in enumerate(fades, start=1):

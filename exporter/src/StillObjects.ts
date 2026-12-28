@@ -19,6 +19,8 @@ export interface StillThing {
     location: readonly [x: number, y: number, z: number];
     /** For ground, whose colours run into each other. */
     smoothColors?: boolean;
+    /** Which of the map's objects it is. */
+    loc?: number;
 }
 
 interface Entry {
@@ -98,9 +100,9 @@ export class StillObjects {
             origin[2] -= square.isFlat ? FLOOR_DEPTH : 0;
         }
         const parts = entries.flatMap((entry): Placed[] => {
-            const { model: source, location } = entry.thing;
+            const { model: source, location, loc } = entry.thing;
             const offset = location.map((value, axis) => value - origin[axis]);
-            return source ? [{ source, offset }] : [];
+            return source ? [{ source, offset, loc }] : [];
         });
         const mesh = this.meshes.add(name, parts, { smoothColors });
         if (mesh === -1) {

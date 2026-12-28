@@ -9,7 +9,10 @@ Changed since:
 - `rs/config/loctype/LocType.ts`: reads opcodes 97 and 98, which hold what an
   object turns into with 24-bit ids. Without them such objects have no model.
 - `rs/config/objtype/ObjType.ts`: skips opcodes 160, 161 and 251, which made the
-  rest of an item unreadable.
+  rest of an item unreadable, and keeps the category of an item.
+- `rs/config/npctype/NpcType.ts`: keeps the combat levels.
+- `rs/scene/SceneBuilder.ts`: blocks the right floor tiles on maps that don't start at the
+  corner of a map square.
 - `mapviewer/replay/Recording.ts`, `RecordingReader.ts`: also read the icons over
   heads, the health bar of a boss, the settings that change hitsplats, and sounds.
 - `mapviewer/replay/SceneRegion.ts`: tells where a tile of an instance is on the real map.

@@ -29,6 +29,9 @@ export abstract class Timing {
     }
 }
 
+/** Client ticks of a last frame that is there to be cut off, like that of a death. */
+const HELD_TICKS = 100;
+
 /** An animation of the game. */
 export class SeqTiming extends Timing {
     constructor(readonly seqType: SeqType) {
@@ -44,6 +47,13 @@ export class SeqTiming extends Timing {
         if (frameStep > 0 && frameStep <= count) {
             this.loopStart = this.starts[count - frameStep];
         }
+    }
+
+    /** Client ticks that it takes. When it repeats, some skip their start. */
+    playLength(times = 1): number {
+        const lastFrame = this.length - (this.starts[this.frameCount - 1] ?? 0);
+        const held = lastFrame > HELD_TICKS ? lastFrame - 1 : 0;
+        return this.length - held + (times - 1) * (this.length - this.loopStart);
     }
 }
 

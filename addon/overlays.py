@@ -20,7 +20,7 @@ class Overlays:
 
     def __init__(self, data: SceneData):
         self._pictures = Pictures(data)
-        self._look = _create_look() if data.pictures else None
+        self._look = data.pictures and (bpy.data.node_groups.get(LOOK_NAME) or _create_look())
 
     def add(self, overlay: dict, view_height: int, reach: float = 0):
         """An object that isn't in a scene yet."""

@@ -8,7 +8,7 @@ import type { RigSource } from "./RigStore";
 import type { LayeredTiming, SeqTiming } from "./SeqTiming";
 import type { AreaContext } from "./context";
 import { findIdleSeqs, isLayered } from "./layers";
-import { named, npcSource, playerSource } from "./models";
+import { named, npcSource, playerSource, withColors } from "./models";
 import { RADIANS_PER_UNIT } from "./units";
 
 /** An action over a movement that is going on. */
@@ -33,7 +33,7 @@ export class ActorExporter {
     addActors(tick: number, { actors, time }: ReplayFrame): void {
         for (const visible of actors) {
             // The client shows one of those standing on the same tile.
-            if (!visible.covered) {
+            if (!visible.covered || this.context.showsEveryone) {
                 const at = this.placementOf(visible);
                 this.addActor(tick, time, visible, at);
                 this.graphics.addActorGraphic(tick, time, visible, at);
@@ -62,6 +62,7 @@ export class ActorExporter {
         }
         const mover = movers.get(`actor:${actor.id}`, name, npcId === -1 ? "Players" : "NPCs");
         mover.isLocalPlayer = actor.id === LOCAL_PLAYER_ID;
+        mover.actor = actor.id;
         const layered = timing && isActing && this.layer(tick, visible, rig, timing);
         if (layered) {
             const movement = getFrameAt(layered.movement, 0, time - sample.poseStart);
@@ -124,14 +125,16 @@ export class ActorExporter {
     }
 
     private sourceOf(
-        { npcId, appearance }: VisibleActor,
+        { actor, npcId, appearance }: VisibleActor,
         name: string,
         seqId: number,
     ): RigSource | undefined {
-        const { cache } = this.context;
-        if (npcId !== -1) {
-            return npcSource(cache, npcId);
-        }
-        return appearance && playerSource(cache, appearance, name, seqId);
+        const { cache, colors } = this.context;
+        const source =
+            npcId !== -1
+                ? npcSource(cache, npcId)
+                : appearance && playerSource(cache, appearance, name, seqId);
+        const changes = colors?.get(actor.id);
+        return source && changes ? withColors(source, changes) : source;
     }
 }

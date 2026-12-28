@@ -7,7 +7,7 @@ import numpy as np
 
 from .exporter import ExportError
 
-FORMAT_VERSION = 5
+FORMAT_VERSION = 6
 
 
 class LibraryData:
@@ -47,6 +47,8 @@ class SceneData(LibraryData):
         self.title: str = content["title"]
         self.truncated: bool = content["truncated"]
         self.areas: list[dict] = content["areas"]
+        # How it went, if it is a scenario.
+        self.scenario: dict | None = content.get("scenario")
 
 
 class AssetData(LibraryData):
@@ -56,3 +58,5 @@ class AssetData(LibraryData):
         super().__init__(content, binary, sound_directory)
         self.parts: list[dict] = content["parts"]
         self.animations: list[dict] = content["animations"]
+        # Of an object of the map: its shape and how many tiles it covers.
+        self.loc: dict | None = content["loc"]

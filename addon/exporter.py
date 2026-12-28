@@ -55,6 +55,21 @@ def export_asset(
     _call(node, "asset", kind, number, *_locations(cache, output), *options)
 
 
+def export_place(
+    title: str, x: int, y: int, size: int, is_flat: bool, cache: Path, output: Path, node: str = ""
+) -> None:
+    """Writes what SceneData loads: the map around a tile, without anyone in it."""
+    options = ["--size", size, "--title", title, *(["--flat"] if is_flat else [])]
+    _call(node, "place", x, y, *_locations(cache, output), *options)
+
+
+def export_scenario(scenario: dict, cache: Path, output: Path, node: str = "") -> None:
+    """Writes what SceneData loads: what someone made up, played by the rules of the game."""
+    source = output.with_suffix(".scenario.json")
+    source.write_text(json.dumps(scenario), encoding="utf-8")
+    _call(node, "scenario", source, *_locations(cache, output))
+
+
 def write_catalog(cache: Path, output: Path, node: str = "") -> None:
     """Writes a list of everything that can be imported. Takes some seconds."""
     _call(node, "catalog", *_locations(cache, output))

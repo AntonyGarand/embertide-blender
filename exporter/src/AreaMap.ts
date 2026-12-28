@@ -1,9 +1,11 @@
 import type { SceneryTimeline } from "../vendor/mapviewer/replay/SceneryTimeline";
 import { getMapSquareId } from "../vendor/rs/map/MapFileIndex";
 import { Model } from "../vendor/rs/model/Model";
+import type { CollisionMap } from "../vendor/rs/scene/CollisionMap";
 import type { RecordedScene } from "../vendor/rs/scene/RecordedScene";
 import type { Scene } from "../vendor/rs/scene/Scene";
 import type { SceneLoc } from "../vendor/rs/scene/SceneLoc";
+import { LocLoadType } from "../vendor/rs/scene/SceneBuilder";
 import type { SceneTile } from "../vendor/rs/scene/SceneTile";
 import type { Entity } from "../vendor/rs/scene/entity/Entity";
 import { getIdFromTag } from "../vendor/rs/scene/entity/EntityTag";
@@ -16,11 +18,24 @@ import { LocGround, locName } from "./models";
 import { UNITS_PER_TILE } from "./units";
 
 const MAP_SQUARE_SIZE = 64;
-const LEVELS = 4;
+export const LEVELS = 4;
 /** Tile flag, on level 1: what is on level 1 here belongs to level 0, as on a bridge. */
 const BRIDGE = 2;
 
+/** Lowest bits of the flags of an object: its type, and above it the way it is turned. */
+const LOC_TYPE_MASK = 0x3f;
+
 type Location = [x: number, y: number, z: number];
+
+/** An object of the map: what it is, and the tile and plane of the world it is on. */
+export type MapLoc = [
+    id: number,
+    type: number,
+    rotation: number,
+    x: number,
+    y: number,
+    plane: number,
+];
 
 /** An object of the map that keeps still. */
 export interface StillLoc {
@@ -28,12 +43,15 @@ export interface StillLoc {
     model: Model;
     location: Location;
     level: number;
+    /** Which of the map's objects it is, or a part of. */
+    loc: number;
 }
 
 /** An object of the map that is always moving. */
 export interface AnimatedLoc {
     entity: LocEntity;
     location: Location;
+    loc: number;
 }
 
 /** The ground and scenery the client had loaded, with tiles counted from the area's corner. */
@@ -44,6 +62,7 @@ export class AreaMap {
         private readonly cache: GameCache,
         private readonly area: Area,
         scenery: RecordedScene,
+        loadType = LocLoadType.MODELS,
     ) {
         this.scene = cache.sceneBuilder.buildScene(
             area.baseX,
@@ -51,15 +70,35 @@ export class AreaMap {
             area.sizeX,
             area.sizeY,
             false,
-            undefined,
+            loadType,
             scenery,
         );
     }
 
+    private isBridge(x: number, y: number): boolean {
+        return (this.scene.tileRenderFlags[1][x]?.[y] & BRIDGE) === BRIDGE;
+    }
+
     /** Level of the map files that a plane shows at a tile of this area. */
     private levelAt(x: number, y: number, plane: number): number {
-        const isBridge = (this.scene.tileRenderFlags[1][x]?.[y] & BRIDGE) === BRIDGE;
-        return isBridge && plane < LEVELS - 1 ? plane + 1 : plane;
+        return this.isBridge(x, y) && plane < LEVELS - 1 ? plane + 1 : plane;
+    }
+
+    /** Plane that a level of the map files is on. What is under a bridge is on the last. */
+    private planeAt(x: number, y: number, level: number): number {
+        return this.isBridge(x, y) ? (level + LEVELS - 1) % LEVELS : level;
+    }
+
+    /** What is in the way on a plane, by tiles from the area's corner. */
+    collision(plane: number): CollisionMap {
+        return this.scene.collisionMaps[plane];
+    }
+
+    /** Texture of the ground at a tile from the area's corner, or -1. */
+    groundTexture(x: number, y: number, plane: number): number {
+        const overlay = this.scene.tileOverlays[this.levelAt(x, y, plane)][x][y];
+        const { overlayTypeLoader } = this.cache.sceneBuilder;
+        return (overlay > 0 && overlayTypeLoader.load(overlay - 1).textureId) || -1;
     }
 
     /** Height of the ground in tiles, up, at a place in the world. */
@@ -162,13 +201,16 @@ export class AreaMap {
         };
     }
 
-    scenery(): { objects: StillLoc[]; animated: AnimatedLoc[] } {
+    scenery(): { objects: StillLoc[]; animated: AnimatedLoc[]; locs: MapLoc[] } {
         const objects: StillLoc[] = [];
         const animated: AnimatedLoc[] = [];
+        const locs: MapLoc[] = [];
+        const { baseX, baseY } = this.area;
 
         const place = (
             entity: Entity | undefined,
             loc: SceneLoc,
+            index: number,
             level: number,
             offsetX = 0,
             offsetY = 0,
@@ -179,37 +221,49 @@ export class AreaMap {
                 -loc.height / UNITS_PER_TILE,
             ];
             if (entity instanceof LocEntity) {
-                animated.push({ entity, location });
+                animated.push({ entity, location, loc: index });
             } else if (entity instanceof Model) {
                 const name = locName(this.cache, getIdFromTag(loc.tag));
-                objects.push({ name, model: entity, location, level });
+                objects.push({ name, model: entity, location, level, loc: index });
             }
         };
 
         for (let level = 0; level < LEVELS; level++) {
             for (const tile of this.tiles(level)) {
-                const { floorDecoration, wall, wallDecoration } = tile;
+                const { x, y, floorDecoration, wall, wallDecoration } = tile;
+                const plane = this.planeAt(x, y, level);
+                const list = ({ tag, flags }: SceneLoc) =>
+                    locs.push([
+                        getIdFromTag(tag),
+                        flags & LOC_TYPE_MASK,
+                        (flags >> 6) & 3,
+                        baseX + x,
+                        baseY + y,
+                        plane,
+                    ]) - 1;
                 if (floorDecoration) {
-                    place(floorDecoration.entity, floorDecoration, level);
+                    place(floorDecoration.entity, floorDecoration, list(floorDecoration), level);
                 }
                 if (wall) {
-                    place(wall.entity0, wall, level);
-                    place(wall.entity1, wall, level);
+                    const index = list(wall);
+                    place(wall.entity0, wall, index, level);
+                    place(wall.entity1, wall, index, level);
                 }
                 if (wallDecoration) {
-                    const { offsetX, offsetY } = wallDecoration;
-                    place(wallDecoration.entity0, wallDecoration, level, offsetX, offsetY);
-                    place(wallDecoration.entity1, wallDecoration, level);
+                    const { offsetX, offsetY, entity0, entity1 } = wallDecoration;
+                    const index = list(wallDecoration);
+                    place(entity0, wallDecoration, index, level, offsetX, offsetY);
+                    place(entity1, wallDecoration, index, level);
                 }
                 for (const loc of tile.locs) {
                     // A large object is on every tile it covers.
-                    if (loc.startX === tile.x && loc.startY === tile.y) {
-                        place(loc.entity, loc, level);
+                    if (loc.startX === x && loc.startY === y) {
+                        place(loc.entity, loc, list(loc), level);
                     }
                 }
             }
         }
-        return { objects, animated };
+        return { objects, animated, locs };
     }
 
     private *tiles(level: number): Generator<SceneTile> {

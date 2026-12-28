@@ -1,8 +1,5 @@
 """The sidebar panel to find things in the game's files and import them."""
 
-import tempfile
-from pathlib import Path
-
 import bpy
 from bpy.props import (
     BoolProperty,
@@ -15,9 +12,9 @@ from bpy.props import (
 
 from . import catalog, exporter
 from .animation_list import find_skeleton
-from .build_asset import add_asset
+from .build_asset import import_asset
 from .preferences import get_preferences
-from .scene_data import AssetData
+from .stage.catalog_actions import draw_actions
 
 # A list this long is quick to make, and nobody scrolls further.
 MAX_RESULTS = 200
@@ -35,6 +32,7 @@ def _show_animations(self, context):
 
 class CatalogResult(bpy.types.PropertyGroup):
     number: IntProperty()
+    number_text: StringProperty()
     note: StringProperty()
 
 
@@ -94,6 +92,7 @@ class CatalogSearch(bpy.types.PropertyGroup):
             item = self.results.add()
             item.name = entry.label
             item.number = entry.id
+            item.number_text = entry.number_text
             item.note = entry.internal_name if entry.name else ""
         self.result_count = len(found)
         self.animation_query = ""
@@ -153,7 +152,9 @@ class RUNESCAPE_OT_import_asset(bpy.types.Operator):
     bl_label = "Import from RuneScape"
     bl_options = {"REGISTER", "UNDO"}
 
-    kind: EnumProperty(name="Kind", items=[kind[:3] for kind in catalog.KINDS])
+    kind: EnumProperty(
+        name="Kind", items=[kind[:3] for kind in catalog.KINDS if kind[0] != "place"]
+    )
     number: IntProperty(name="ID", min=0)
     animations: StringProperty(
         name="Animations", description="IDs with commas between them. It plays the first"
@@ -161,35 +162,18 @@ class RUNESCAPE_OT_import_asset(bpy.types.Operator):
     name: StringProperty(name="Name", options={"HIDDEN"})
 
     def execute(self, context):
-        preferences = get_preferences(context)
         if context.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
+        name = self.name or f"{catalog.SINGULAR[self.kind]} {self.number}"
         try:
-            with tempfile.TemporaryDirectory(prefix="embertide-") as directory:
-                output = Path(directory) / "asset"
-                exporter.export_asset(
-                    self.kind,
-                    self.number,
-                    [int(number) for number in self.animations.split(",") if number.strip()],
-                    cache=preferences.cache_path,
-                    output=output,
-                    node=preferences.node_path,
-                )
-                name = self.name or f"{catalog.SINGULAR[self.kind]} {self.number}"
-                things = add_asset(context, AssetData.load(output), name)
+            animations = [int(number) for number in self.animations.split(",") if number.strip()]
+            _, things = import_asset(context, self.kind, self.number, animations, name)
         except (exporter.ExportError, ValueError) as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
 
-        if things:
-            for thing in context.selected_objects:
-                thing.select_set(False)
-            for thing in things:
-                thing.select_set(True)
-            context.view_layer.objects.active = things[0]
-            self.report({"INFO"}, f"Imported {name}")
-        else:
-            self.report({"INFO"}, f"Added {name} to the sequencer")
+        done = f"Imported {name}" if things else f"Added {name} to the sequencer"
+        self.report({"INFO"}, done)
         return {"FINISHED"}
 
 
@@ -202,7 +186,7 @@ class RUNESCAPE_UL_results(bpy.types.UIList):
         note.label(text=item.note)
         number = row.row()
         number.alignment = "RIGHT"
-        number.label(text=str(item.number))
+        number.label(text=item.number_text)
 
 
 class RUNESCAPE_UL_animations(bpy.types.UIList):
@@ -281,6 +265,10 @@ class RUNESCAPE_PT_catalog(bpy.types.Panel):
                 rows=5,
             )
             _draw_count(layout, search.animation_count)
+        animations = search.chosen if entry.animations else ""
+        draw_actions(layout, entry, animations)
+        if entry.kind == "place":
+            return
         button = layout.row()
         button.scale_y = 1.5
         operator = button.operator(
@@ -289,7 +277,7 @@ class RUNESCAPE_PT_catalog(bpy.types.Panel):
         operator.kind = entry.kind
         operator.number = entry.id
         operator.name = entry.label
-        operator.animations = search.chosen if entry.animations else ""
+        operator.animations = animations
 
 
 class RUNESCAPE_PT_animations(bpy.types.Panel):

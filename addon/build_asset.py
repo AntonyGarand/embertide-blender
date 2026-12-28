@@ -1,19 +1,49 @@
 """Adds one thing from the catalogue to a scene."""
 
 import math
+import tempfile
+from pathlib import Path
 
 import bpy
 
+from . import exporter
 from .animation_list import play
 from .materials import Materials
 from .meshes import Meshes
 from .pictures import LAYER_GAP, Pictures
+from .preferences import get_preferences
 from .rigs import Rig, create_rigs
 from .scene_data import AssetData
 from .sounds import Sounds, add_to_free_channel
 
 # The game has 128 units to a tile, which is a metre here. Pictures get the same scale.
 PIXELS_PER_METRE = 128
+
+
+def import_asset(
+    context, kind: str, number: int, animations: list[int], name: str
+) -> tuple[AssetData, list[bpy.types.Object]]:
+    """Reads it from the game's files, and selects it. Raises an ExportError if it can't."""
+    preferences = get_preferences(context)
+    with tempfile.TemporaryDirectory(prefix="embertide-") as directory:
+        output = Path(directory) / "asset"
+        exporter.export_asset(
+            kind,
+            number,
+            animations,
+            cache=preferences.cache_path,
+            output=output,
+            node=preferences.node_path,
+        )
+        data = AssetData.load(output)
+        things = add_asset(context, data, name)
+    if things:
+        for thing in context.selected_objects:
+            thing.select_set(False)
+        for thing in things:
+            thing.select_set(True)
+        context.view_layer.objects.active = things[0]
+    return data, things
 
 
 def add_asset(context, data: AssetData, name: str) -> list[bpy.types.Object]:

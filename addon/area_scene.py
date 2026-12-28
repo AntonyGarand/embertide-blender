@@ -3,6 +3,7 @@
 import bpy
 
 from .keyframes import key_visibility
+from .meshes import Meshes
 
 # In the order of the outliner, with the colour of each.
 COLLECTIONS = {
@@ -24,21 +25,28 @@ MAX_NAME_LENGTH = 60
 class AreaScene:
     """Collects objects by collection. They are only put in the scene when it is done."""
 
-    def __init__(self, area: dict, name: str, label: str, ticks_per_second: int):
-        """`label` tells it apart from the other areas; empty if there are none."""
+    def __init__(self, area: dict, scene: bpy.types.Scene, label: str):
+        """`label` tells it apart from what else is in the file; empty if there is nothing."""
         self.area = area
-        self.scene = scene = bpy.data.scenes.new(name[:MAX_NAME_LENGTH])
-        # A frame is a client tick, so nothing the game showed falls between two.
-        scene.render.fps = ticks_per_second
-        scene.frame_start = self.frame(area["firstTick"])
-        scene.frame_end = self.frame(area["lastTick"])
-        # The colours are made to be seen as they are.
-        scene.view_settings.view_transform = "Standard"
-        for event in area["events"]:
-            text = event["text"][:MAX_NAME_LENGTH]
-            scene.timeline_markers.new(text, frame=self.frame(event["tick"]))
+        self.scene = scene
         self._label = label
         self._collections = {}
+
+    @classmethod
+    def create(cls, area: dict, name: str, label: str, ticks_per_second: int):
+        """In a scene of its own, which lasts as long as the area."""
+        scene = bpy.data.scenes.new(name[:MAX_NAME_LENGTH])
+        # A frame is a client tick, so nothing the game showed falls between two.
+        scene.render.fps = ticks_per_second
+        # The colours are made to be seen as they are.
+        scene.view_settings.view_transform = "Standard"
+        result = cls(area, scene, label)
+        scene.frame_start = result.frame(area["firstTick"])
+        scene.frame_end = result.frame(area["lastTick"])
+        for event in area["events"]:
+            text = event["text"][:MAX_NAME_LENGTH]
+            scene.timeline_markers.new(text, frame=result.frame(event["tick"]))
+        return result
 
     def frame(self, tick):
         return tick - self.area["firstTick"] + 1
@@ -48,6 +56,14 @@ class AreaScene:
         thing = bpy.data.objects.new(name, content)
         self.link(collection, thing)
         return thing
+
+    def add_still(self, meshes: Meshes) -> None:
+        """Everything of the area that keeps in its place."""
+        for item in self.area["still"]:
+            thing = self.add(item["collection"], item["name"], meshes.get(item["mesh"]))
+            thing.location = item["location"]
+            if item["visible"]:
+                self.show_during(thing, item["visible"])
 
     def link(self, collection: str, thing) -> None:
         self._get_collection(collection).objects.link(thing)

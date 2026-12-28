@@ -11,7 +11,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import animation_list, area_list, catalog_panel, exporter
+from . import animation_list, area_list, catalog_panel, exporter, stage
 from .build_scene import build_scenes
 from .preferences import EmbertidePreferences, get_preferences
 from .scene_data import SceneData
@@ -165,9 +165,11 @@ def register():
     bpy.types.TOPBAR_MT_file_import.append(draw_menu_item)
     animation_list.register()
     catalog_panel.register()
+    stage.register()
 
 
 def unregister():
+    stage.unregister()
     catalog_panel.unregister()
     animation_list.unregister()
     bpy.types.TOPBAR_MT_file_import.remove(draw_menu_item)

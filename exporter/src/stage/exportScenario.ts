@@ -1,0 +1,97 @@
+import fs from "fs";
+
+import { LocLoadType } from "../../vendor/rs/scene/SceneBuilder";
+import { AreaExporter } from "../AreaExporter";
+import { AreaMap } from "../AreaMap";
+import { Library } from "../Library";
+import { colorsOf } from "../MeshStore";
+import { createContext } from "../createContext";
+import type { SceneFile } from "../exportRecording";
+import { openGameCache } from "../gameCache";
+import { UNITS_PER_TILE } from "../units";
+import { Simulation, type StepResult } from "./Simulation";
+import { Stage, areaOf } from "./Stage";
+import { Terrain } from "./Terrain";
+import { Wardrobe } from "./Wardrobe";
+import type { Scenario, StepOf } from "./scenario";
+import { sceneryOf } from "./sceneryOf";
+
+/** How a scenario went, for whoever makes it. */
+export interface ScenarioReport {
+    steps: StepResult[];
+    messages: string[];
+    characters: Record<string, CharacterReport>;
+}
+
+interface CharacterReport {
+    /** Corner of the tile they are on after each game tick: x, y and plane. */
+    route: [x: number, y: number, plane: number][];
+    /** Colours of their model, in the game's numbers. */
+    colors: number[];
+}
+
+export interface ScenarioFile extends SceneFile {
+    scenario: ScenarioReport;
+}
+
+/** Longer lists of colours are of no use to anyone. */
+const MAX_COLORS = 24;
+
+/** Plays a scenario, and writes everything that moves in it. The map isn't. */
+export function exportScenario(file: string, directory: string, output: string): ScenarioFile {
+    const scenario: Scenario = JSON.parse(fs.readFileSync(file, "utf8"));
+    const { map: stageMap, characters, music } = scenario;
+    const cache = openGameCache(directory);
+    const library = new Library(cache, output);
+    const stage = new Stage(stageMap);
+    const wardrobe = new Wardrobe(cache);
+    const buildMap = (changes: StepOf<"scenery">[]) =>
+        new AreaMap(
+            cache,
+            areaOf(stageMap, 1),
+            sceneryOf(stageMap, changes),
+            LocLoadType.NO_MODELS,
+        );
+    const map = buildMap([]);
+
+    const { clientTicks, steps, routes, messages } = new Simulation(scenario, {
+        cache,
+        stage,
+        wardrobe,
+        timing: (seqId) => library.rigs.timing(seqId),
+        terrain: (changes) =>
+            Terrain.of(changes.length > 0 ? buildMap(changes) : map, areaOf(stageMap, 1)),
+        height: ({ x, y, plane }) => map.groundHeight(x + 0.5, y + 0.5, plane) * UNITS_PER_TILE,
+    }).run();
+    stage.finish(clientTicks);
+
+    const context = {
+        ...createContext(cache, library, stage.recording),
+        colors: new Map(characters.map(({ id, colors }) => [id, new Map(colors)])),
+        showsEveryone: true,
+        drawnLocs: new Set(
+            scenario.steps.flatMap((step) =>
+                step.kind === "scenery" && step.before ? [step.before.join()] : [],
+            ),
+        ),
+    };
+    const parts = { map: false, events: true, music };
+    const exporter = new AreaExporter(context, areaOf(stageMap, clientTicks), map, parts);
+    const area = exporter.export("Scenario");
+    const reports = characters.map(({ id, look }): [string, CharacterReport] => {
+        const model = wardrobe.sourceOf(look)?.build();
+        return [
+            id,
+            {
+                route: (routes.get(id) ?? []).map(({ x, y, plane }) => [x, y, plane]),
+                colors: model ? colorsOf(model).slice(0, MAX_COLORS) : [],
+            },
+        ];
+    });
+    return library.save({
+        title: "Scenario",
+        truncated: false,
+        areas: [area],
+        scenario: { steps, messages, characters: Object.fromEntries(reports) },
+    });
+}

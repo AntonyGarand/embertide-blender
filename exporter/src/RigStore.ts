@@ -18,7 +18,7 @@ import {
     toBlenderAxes,
 } from "./bones";
 import type { GameCache } from "./gameCache";
-import { MeshStore, drawnFaces } from "./MeshStore";
+import { type ColorChanges, MeshStore, drawnFaces } from "./MeshStore";
 import { layerFrames } from "./layers";
 import { UNITS_PER_TILE } from "./units";
 
@@ -33,6 +33,8 @@ export interface RigSource {
     build: () => Model | undefined;
     /** Stretch of the whole posed model, in Blender's axes. */
     scale?: [number, number, number];
+    /** Colours of the model that are replaced. */
+    colors?: ColorChanges;
 }
 
 export interface RigData {
@@ -141,7 +143,10 @@ export class RigStore {
             console.error(`Skipped ${source.name}: ${(e as Error).message}`);
         }
         const mesh = model
-            ? this.meshes.add(source.name, [{ source: model }], { keepInvisible: true })
+            ? this.meshes.add(source.name, [{ source: model }], {
+                  keepInvisible: true,
+                  colors: source.colors,
+              })
             : -1;
         if (!model || mesh === -1) {
             return -1;

@@ -4,6 +4,7 @@ import numpy as np
 
 from .area_scene import AreaScene
 from .keyframes import LINEAR, add_curve, assign, new_action
+from .meshes import LOC
 from .overlays import Overlays
 from .rigs import STILL, Rig
 from .scene_data import SceneData
@@ -21,8 +22,7 @@ class Movers:
     def add(self, mover: dict):
         """An empty that follows the path of the mover, with what it shows as children."""
         scene, name, collection = self._scene, mover["name"], mover["collection"]
-        place = scene.add(collection, name)
-        place.empty_display_size = 0.3
+        place = self._create_place(mover)
         self._add_path(place, self._data.array(mover["path"], -1, 6))
 
         # It has several rigs if it looks different at times, like after changing gear.
@@ -42,6 +42,13 @@ class Movers:
                 self._add_strips(model, rig, strips, "fades_slot")
         if mover["overlays"]:
             self._add_overlays(place, mover["overlays"])
+        return place
+
+    def _create_place(self, mover: dict):
+        place = self._scene.add(mover["collection"], mover["name"])
+        place.empty_display_size = 0.3
+        if "loc" in mover:
+            place[LOC] = mover["loc"]
         return place
 
     def add_screen_overlay(self, overlay: dict) -> None:

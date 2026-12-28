@@ -3,7 +3,7 @@ import type { ReplayFrame, VisibleActor } from "../vendor/mapviewer/replay/Repla
 import { MusicPlan } from "./audio/MusicPlan";
 import { musicAt } from "./audio/musicAreas";
 import type { AreaContext } from "./context";
-import { TICKS_PER_SECOND, firstTickAt } from "./units";
+import { CLIENT_TICKS_PER_GAME_TICK, TICKS_PER_SECOND, firstTickAt } from "./units";
 
 export interface SoundtrackData {
     effects: {
@@ -21,7 +21,7 @@ export interface SoundtrackData {
 }
 
 /** The game changes the music as often as it moves players. */
-const TICKS_PER_MUSIC_CHECK = 30;
+const TICKS_PER_MUSIC_CHECK = CLIENT_TICKS_PER_GAME_TICK;
 const NO_TRACK = -1;
 
 /**
@@ -33,7 +33,10 @@ export class SoundtrackExporter {
     private readonly plan: MusicPlan;
     private readonly pending: SoundPlay[];
 
-    constructor(private readonly context: AreaContext) {
+    constructor(
+        private readonly context: AreaContext,
+        private readonly hasMusic: boolean,
+    ) {
         const { area, cache, recording } = context;
         this.plan = new MusicPlan((id) => cache.music.lengthOf(id) * TICKS_PER_SECOND);
         this.pending = recording.sounds
@@ -55,7 +58,7 @@ export class SoundtrackExporter {
             this.pending.pop();
             this.addEffect(tick, next, player);
         }
-        if ((tick - this.context.area.firstTick) % TICKS_PER_MUSIC_CHECK === 0) {
+        if (this.hasMusic && (tick - this.context.area.firstTick) % TICKS_PER_MUSIC_CHECK === 0) {
             this.plan.addTick(tick, player ? this.tracksAt(tick, player) : []);
         }
     }

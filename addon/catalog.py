@@ -7,10 +7,12 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import exporter
+from .preferences import get_preferences
 
-CATALOG_VERSION = 1
+CATALOG_VERSION = 2
 NO_SKELETON = -1
 KINDS = (
+    ("place", "Places", "Parts of the world, to make scenes in", "WORLD"),
     ("npc", "NPCs", "People, monsters and animals", "ARMATURE_DATA"),
     ("scenery", "Scenery", "Objects on the map, like trees and doors", "MESH_CUBE"),
     ("item", "Items", "As they look on the ground", "MESH_CIRCLE"),
@@ -23,6 +25,7 @@ KINDS = (
     ("jingle", "Jingles", "Short music, like for a new level", "PLAY_SOUND"),
 )
 SINGULAR = {
+    "place": "Place",
     "npc": "NPC",
     "scenery": "Object",
     "item": "Item",
@@ -33,6 +36,27 @@ SINGULAR = {
     "sound": "Sound",
     "music": "Music",
     "jingle": "Jingle",
+}
+
+
+# What someone does in a fight, and what the animations and sounds of that are called.
+FIGHT_WORDS = {
+    "attack": ("attack",),
+    "block": ("block", "defend"),
+    "death": ("death",),
+    "attack_sound": ("attack",),
+    "hit_sound": ("hit",),
+    "death_sound": ("death",),
+}
+# How people fight without a weapon, as their animations are called in another way.
+HUMAN_IDLE = "human_ready"
+HUMAN_FIGHT = {
+    "attack": 422,
+    "block": 424,
+    "death": 836,
+    "attack_sound": 2566,
+    "hit_sound": 513,
+    "death_sound": 512,
 }
 
 
@@ -50,8 +74,18 @@ class Entry(NamedTuple):
         return self.name or self.internal_name or f"{SINGULAR[self.kind]} {self.id}"
 
     @property
+    def tile(self) -> tuple[int, int]:
+        """Of a place: where in the world it is. Its number holds that."""
+        return self.id >> 14 & 0x3FFF, self.id & 0x3FFF
+
+    @property
+    def number_text(self) -> str:
+        """What to call it by, besides its name."""
+        return "{}, {}".format(*self.tile) if self.kind == "place" else str(self.id)
+
+    @property
     def search_text(self) -> str:
-        return f"{self.name} {self.internal_name} {self.id}".lower()
+        return f"{self.name} {self.internal_name} {self.number_text}".lower()
 
 
 class Animation(NamedTuple):
@@ -76,6 +110,7 @@ class Catalog:
         }
         self._texts = {}
         self._animations = {item[0]: Animation(*item) for item in content["animations"]}
+        self._wearable = frozenset(content["wearable"])
 
     def search(self, kind: str, query: str) -> list[Entry]:
         """What has every word of the query, with names that start with it first."""
@@ -95,6 +130,64 @@ class Catalog:
 
     def get(self, kind: str, number: int) -> Entry | None:
         return next((entry for entry in self._entries[kind] if entry.id == number), None)
+
+    def is_wearable(self, item: int) -> bool:
+        return item in self._wearable
+
+    def animation(self, number: int) -> Animation | None:
+        return self._animations.get(number)
+
+    def search_animations(self, query: str, skeleton: int = NO_SKELETON) -> list[Animation]:
+        """What has every word of the query; those for a skeleton come first."""
+        words = query.lower().split()
+        found = [
+            animation
+            for animation in self._animations.values()
+            if all(word in f"{animation.label} {animation.id}".lower() for word in words)
+        ]
+        return sorted(found, key=lambda a: (a.skeleton != skeleton, not a.name, a.name))
+
+    def fight_of(self, entry: Entry) -> dict[str, int]:
+        """
+        How an NPC likely fights: animations and sounds by what they are for. The game
+        keeps that to its servers, but calls them alike: "cow_ready" and "cow_attack".
+        """
+        own = self.own_animations(entry)
+        idle = own[0].name if own else ""
+        if idle == HUMAN_IDLE:
+            return HUMAN_FIGHT
+        found = {}
+        for part, words in FIGHT_WORDS.items():
+            if part.endswith("sound"):
+                number = self._sound_like(f"{idle}_{entry.internal_name}", words[0])
+            else:
+                number = self._animation_like(idle, words)
+            if number is not None:
+                found[part] = number
+        return found
+
+    def _animation_like(self, idle: str, words: tuple[str, ...]) -> int | None:
+        """The one that starts most like the idle one, and says the least besides that."""
+        start = idle.split("_")
+        best = None
+        for animation in self._animations.values():
+            name = animation.name.split("_")
+            if name[0] != start[0] or not any(word in name for word in words):
+                continue
+            alike = next(
+                (i for i, (a, b) in enumerate(zip(name, start, strict=False)) if a != b),
+                min(len(name), len(start)),
+            )
+            rank = (alike, -len(name))
+            if best is None or rank > best[0]:
+                best = (rank, animation.id)
+        return best and best[1]
+
+    def _sound_like(self, name: str, word: str) -> int | None:
+        """One called after a word of a name, like "goblin_hit"."""
+        sounds = {entry.internal_name: entry.id for entry in self._entries["sound"]}
+        candidates = (f"{part}_{word}" for part in name.split("_") if part)
+        return next((sounds[sound] for sound in candidates if sound in sounds), None)
 
     def own_animations(self, entry: Entry) -> list[Animation]:
         return [self._animations[i] for i in entry.animations if i in self._animations]
@@ -148,6 +241,12 @@ def loaded() -> Catalog | None:
 
 def is_reading() -> bool:
     return _request is not None and not _request[1].done()
+
+
+def get(context) -> Catalog:
+    """The catalogue, after waiting for it if need be."""
+    preferences = get_preferences(context)
+    return request(preferences.cache_path, preferences.node_path, preferences.data_path).result()
 
 
 def forget() -> None:

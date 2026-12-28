@@ -1,4 +1,5 @@
 import { LocModelType } from "../../vendor/rs/config/loctype/LocModelType";
+import { getLocSize } from "../../vendor/rs/scene/RecordedScene";
 import type { MeshSource } from "../MeshStore";
 import type { RigSource } from "../RigStore";
 import { Library, type LibraryData } from "../Library";
@@ -36,6 +37,8 @@ export interface AssetOptions {
 export interface AssetFile extends LibraryData {
     parts: AssetPart[];
     animations: AssetAnimation[];
+    /** Of an object of the map: its shape, as the game numbers those, and its tiles. */
+    loc: { type: LocModelType; width: number; depth: number } | null;
 }
 
 /** Something to look at: a model that can move, one that can't, or a flat picture. */
@@ -81,7 +84,11 @@ export async function exportAsset({
         const reason = kind === "interface" ? "waits for the server to fill it" : "is empty";
         throw new Error(`There is nothing to import: ${kind} ${id} ${reason}`);
     }
-    return library.save({ parts, animations: describeAnimations(cache, library, names, seqIds) });
+    return library.save({
+        parts,
+        animations: describeAnimations(cache, library, names, seqIds),
+        loc: kind === "scenery" ? describeLoc(cache, id) : null,
+    });
 }
 
 function exportParts(
@@ -129,20 +136,28 @@ function modelSource(
         case "npc":
             return npcSource(cache, id);
         case "scenery": {
-            const type = cache.locTypes.load(id);
-            const shown = type.transforms ? type.transform(cache.vars, cache.locTypes) : type;
-            const types = shown?.types;
-            const shape =
-                PREFERRED_SHAPES.find((type) => !types || types.includes(type)) ??
-                types?.[0] ??
-                LocModelType.NORMAL;
-            return locShape(cache, id, shape, 0, () => isAnimated)?.source;
+            return locShape(cache, id, shapeOf(cache, id), 0, () => isAnimated)?.source;
         }
         case "item":
             return itemSource(cache, id);
         case "effect":
             return spotAnimSource(cache, cache.spotAnimTypes.load(id));
     }
+}
+
+function shapeOf({ locTypes, vars }: GameCache, id: number): LocModelType {
+    const type = locTypes.load(id);
+    const types = (type.transforms ? type.transform(vars, locTypes) : type)?.types;
+    return (
+        PREFERRED_SHAPES.find((shape) => !types || types.includes(shape)) ??
+        types?.[0] ??
+        LocModelType.NORMAL
+    );
+}
+
+function describeLoc(cache: GameCache, id: number): AssetFile["loc"] {
+    const [width, depth] = getLocSize(cache.locTypes.load(id), 0);
+    return { type: shapeOf(cache, id), width, depth };
 }
 
 /** There are two if its animations are of both kinds, as those have different bones. */

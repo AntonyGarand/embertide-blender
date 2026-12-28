@@ -11,6 +11,7 @@ import { SoundtrackData, SoundtrackExporter } from "./SoundtrackExporter";
 import { StillObjectData, StillObjects } from "./StillObjects";
 import type { Area } from "./areas";
 import type { AreaContext, ExportContext } from "./context";
+import { type MapData, writeMap } from "./stage/writeMap";
 import { named } from "./models";
 import { RADIANS_PER_UNIT, TICKS_PER_SECOND, UNITS_PER_TILE } from "./units";
 
@@ -33,7 +34,20 @@ export interface AreaData {
     screenOverlays: OverlayData[];
     soundtrack: SoundtrackData;
     events: { tick: number; text: string }[];
+    /** What is needed to put more in it; null unless it is of the usual map. */
+    map: MapData | null;
 }
+
+/** Which parts of an area to write. */
+export interface AreaParts {
+    /** The ground, and the scenery that never changes. */
+    map: boolean;
+    /** What happens in it. */
+    events: boolean;
+    music: boolean;
+}
+
+const ALL_PARTS: AreaParts = { map: true, events: true, music: true };
 
 /** Exports one area, by going through every tick of it. */
 export class AreaExporter {
@@ -45,27 +59,36 @@ export class AreaExporter {
     private readonly screenOverlays = new OverlayTrack();
     private readonly camera: number[] = [];
 
-    constructor(shared: ExportContext, area: Area) {
+    constructor(
+        shared: ExportContext,
+        area: Area,
+        map = new AreaMap(shared.cache, area, areaScenery(shared.player.scenery, area)),
+        private readonly parts = ALL_PARTS,
+    ) {
         const context = (this.context = {
             ...shared,
             area,
-            map: new AreaMap(shared.cache, area, areaScenery(shared.player.scenery, area)),
+            map,
             still: new StillObjects(shared.meshes),
             movers: new MoverStore(),
         });
         this.overheads = new Overheads(shared.cache, shared.recording, shared.pictures);
         this.graphics = new GraphicExporter(context);
         this.actors = new ActorExporter(context, this.graphics, this.overheads);
-        this.soundtrack = new SoundtrackExporter(context);
+        this.soundtrack = new SoundtrackExporter(context, parts.music);
     }
 
     export(name: string): AreaData {
         const { area, out, player, recording, still, movers } = this.context;
         const { firstTick, lastTick } = area;
-        new SceneryExporter(this.context).export();
-        for (let tick = firstTick; tick <= lastTick; tick++) {
-            player.seek(tick / TICKS_PER_SECOND);
-            this.addTick(tick, player.frame);
+        const scenery = new SceneryExporter(this.context);
+        const locs = this.parts.map ? scenery.exportMap() : [];
+        if (this.parts.events) {
+            scenery.addChangingScenery();
+            for (let tick = firstTick; tick <= lastTick; tick++) {
+                player.seek(tick / TICKS_PER_SECOND);
+                this.addTick(tick, player.frame);
+            }
         }
 
         const start = firstTick / TICKS_PER_SECOND;
@@ -84,6 +107,7 @@ export class AreaExporter {
             events: recording.events
                 .filter(({ t }) => t >= start && t < end)
                 .map(({ t, text }) => ({ tick: Math.round(t * TICKS_PER_SECOND), text })),
+            map: this.parts.map && !this.parts.events ? writeMap(this.context, locs) : null,
         };
     }
 

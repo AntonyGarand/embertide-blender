@@ -67,14 +67,9 @@ def _build_area(shared: Shared, area: dict, number: int) -> bpy.types.Scene:
     is_only = len(data.areas) == 1
     name = data.title if is_only else f"{area['name']} {data.title}"
     label = "" if is_only else f"Area {number}"
-    scene = AreaScene(area, name, label, data.ticks_per_second)
+    scene = AreaScene.create(area, name, label, data.ticks_per_second)
 
-    for item in area["still"]:
-        thing = scene.add(item["collection"], item["name"], shared.meshes.get(item["mesh"]))
-        thing.location = item["location"]
-        if item["visible"]:
-            scene.show_during(thing, item["visible"])
-
+    scene.add_still(shared.meshes)
     movers = Movers(data, scene, shared.rigs, shared.overlays)
     player = None
     for mover in area["movers"]:

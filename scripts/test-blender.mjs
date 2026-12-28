@@ -1,11 +1,12 @@
 // Imports recordings in Blender and compares every pose with the game's own code:
 //   npm run test:blender -- <recording.e4d>... [--cache <directory>] [--blender <program>] [--save <directory>]
 import { build } from "esbuild";
-import { spawn } from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
 import { parseArgs } from "util";
+
+import { run } from "./run.mjs";
 
 const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -22,17 +23,6 @@ const { values, positionals } = parseArgs({
 if (positionals.length === 0) {
     console.error("Give at least one recording.");
     process.exit(1);
-}
-
-function run(command, args) {
-    return new Promise((resolve, reject) => {
-        const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
-        let output = "";
-        child.stdout.on("data", (data) => (output += data));
-        child.stderr.on("data", (data) => (output += data));
-        child.on("error", reject);
-        child.on("close", () => resolve(output));
-    });
 }
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "embertide-test-"));

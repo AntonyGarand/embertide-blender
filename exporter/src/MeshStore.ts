@@ -6,6 +6,7 @@ import { UNITS_PER_TILE } from "./units";
 
 const TEXTURE_SIZE = 128;
 const NO_TEXTURE = -1;
+const LIGHTNESS = 0x7f;
 /** In place of a face's third colour: the first one counts for all corners. */
 const FLAT_SHADED = -1;
 /** In place of a face's third colour: the face isn't drawn. */
@@ -34,6 +35,8 @@ export type MeshSource = Pick<
 export interface Placed {
     source: MeshSource;
     offset?: number[];
+    /** Which of the map's objects it is. */
+    loc?: number;
 }
 
 export interface MeshData {
@@ -48,6 +51,8 @@ export interface MeshData {
     shaded: ArrayRef;
     /** Texture of every face, or -1. */
     textures: ArrayRef;
+    /** Which of the map's objects every face belongs to; null if it has none. */
+    locs: ArrayRef | null;
 }
 
 export interface MeshOptions {
@@ -55,7 +60,11 @@ export interface MeshOptions {
     smoothColors?: boolean;
     /** Keep faces that start out invisible, as an animation can show them. */
     keepInvisible?: boolean;
+    colors?: ColorChanges;
 }
+
+/** Colours that are replaced by others, in the game's numbers. */
+export type ColorChanges = ReadonlyMap<number, number>;
 
 export interface TextureData {
     id: number;
@@ -94,6 +103,7 @@ export class MeshStore {
             albedo: out.bytes(builder.albedo),
             shaded: out.bytes(builder.shaded),
             textures: out.ints(builder.textures),
+            locs: parts.some(({ loc }) => loc !== undefined) ? out.ints(builder.locs) : null,
         };
         return this.meshes.push(mesh) - 1;
     }
@@ -121,10 +131,11 @@ class MeshBuilder {
     readonly albedo: number[] = [];
     readonly shaded: number[] = [];
     readonly textures: number[] = [];
+    readonly locs: number[] = [];
 
     constructor(private readonly options: MeshOptions) {}
 
-    add({ source, offset = [0, 0, 0] }: Placed): void {
+    add({ source, offset = [0, 0, 0], loc = -1 }: Placed): void {
         const drawn = drawnFaces(source, this.options);
         if (drawn.length === 0) {
             return;
@@ -135,6 +146,7 @@ class MeshBuilder {
             const corners = cornersOf(source, face);
             this.faces.push(...corners.map((vertex) => vertex + firstVertex));
             this.textures.push(textureOf(source, face));
+            this.locs.push(loc);
             for (let k = 0; k < 6; k++) {
                 this.uvs.push(source.uvs?.[face * 6 + k] ?? 0);
             }
@@ -143,17 +155,39 @@ class MeshBuilder {
     }
 
     private addColors(source: MeshSource, face: number): void {
-        const { faceColors } = source;
+        const { smoothColors, colors } = this.options;
+        const original = source.faceColors[face] & 0xffff;
         const isTextured = textureOf(source, face) !== NO_TEXTURE;
+        const changed = isTextured ? undefined : colors?.get(original);
         const alpha = alphaOf(source, face);
-        for (const light of lightsOf(source, face)) {
-            const color = this.options.smoothColors ? light : faceColors[face];
+        for (const own of lightsOf(source, face)) {
+            const light = changed === undefined ? own : relight(own, original, changed);
+            const color = smoothColors ? light : (changed ?? original);
             const albedo: Rgb = isTextured ? WHITE : paletteColor(color);
             const shaded: Rgb = isTextured ? textureLight(light) : paletteColor(light);
             this.albedo.push(...albedo, alpha);
             this.shaded.push(...shaded, alpha);
         }
     }
+}
+
+/** Lights another colour as much as the first. The lowest bits are how light it is. */
+function relight(lit: number, original: number, changed: number): number {
+    const part = (lit & LIGHTNESS) / Math.max(1, original & LIGHTNESS);
+    const lightness = Math.round((changed & LIGHTNESS) * part);
+    return (changed & ~LIGHTNESS) | Math.min(Math.max(lightness, 2), LIGHTNESS - 1);
+}
+
+/** The colours of a model without its textures, those of the most faces first. */
+export function colorsOf(source: MeshSource): number[] {
+    const counts = new Map<number, number>();
+    for (const face of drawnFaces(source)) {
+        if (textureOf(source, face) === NO_TEXTURE) {
+            const color = source.faceColors[face] & 0xffff;
+            counts.set(color, (counts.get(color) ?? 0) + 1);
+        }
+    }
+    return [...counts].sort(([, a], [, b]) => b - a).map(([color]) => color);
 }
 
 /** The faces of a model that end up in its mesh, in order. */

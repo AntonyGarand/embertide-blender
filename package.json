@@ -14,7 +14,8 @@
         "format": "prettier --write . && uvx ruff@0.14 format",
         "lint": "prettier --check . && uvx ruff@0.14 check && uvx ruff@0.14 format --check",
         "test": "vitest run",
-        "test:blender": "node scripts/test-blender.mjs"
+        "test:blender": "node scripts/test-blender.mjs",
+        "test:stage": "node scripts/test-stage.mjs"
     },
     "dependencies": {
         "denque": "^2.1.0",

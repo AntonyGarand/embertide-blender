@@ -1,26 +1,32 @@
 import type { LocModelType } from "../vendor/rs/config/loctype/LocModelType";
 import { getLocParts } from "../vendor/mapviewer/webgl/replay/LocPlacement";
 import { getLocSize } from "../vendor/rs/scene/RecordedScene";
+import type { MapLoc } from "./AreaMap";
 import type { AreaContext } from "./context";
 import { LocGround, LocShape, locShape } from "./models";
 import { UNITS_PER_TILE, firstTickAt } from "./units";
+
+/** Upper floors are apart, so that roofs are easy to hide. */
+const onFloor = (collection: string, level: number) =>
+    level === 0 ? collection : `${collection}, floor ${level}`;
 
 /** Exports the ground and the objects on it. */
 export class SceneryExporter {
     constructor(private readonly context: AreaContext) {}
 
-    export(): void {
+    /** Everything that doesn't change; returns the objects of the map. */
+    exportMap(): MapLoc[] {
         this.addGround();
-        this.addScenery();
-        this.addChangingScenery();
+        return this.addScenery();
     }
 
     private addGround(): void {
         const { map, still } = this.context;
         for (const { level, model } of map.ground()) {
+            const name = onFloor("Ground", level);
             still.add({
-                name: level === 0 ? "Ground" : `Ground, floor ${level}`,
-                collection: "Ground",
+                name,
+                collection: name,
                 model,
                 location: [0, 0, 0],
                 smoothColors: true,
@@ -28,28 +34,29 @@ export class SceneryExporter {
         }
     }
 
-    private addScenery(): void {
+    private addScenery(): MapLoc[] {
         const { area, map, still } = this.context;
-        const { objects, animated } = map.scenery();
-        for (const { name, model, location, level } of objects) {
-            // Upper floors are apart, so that roofs are easy to hide.
-            const collection = level === 0 ? "Scenery" : `Scenery, floor ${level}`;
-            still.add({ name, collection, model, location });
+        const { objects, animated, locs } = map.scenery();
+        for (const { name, model, location, level, loc } of objects) {
+            const collection = onFloor("Scenery", level);
+            still.add({ name, collection, model, location, loc });
         }
-        for (const { entity, location } of animated) {
+        for (const { entity, location, loc } of animated) {
             const { id, type, rotation, tileX, tileY, level } = entity;
             const shape = this.shape(id, type, rotation);
             if (shape) {
                 const key = [tileX, tileY, level, type, rotation, id, ...location].join();
                 const [start, end] = [area.firstTick, area.lastTick + 1];
-                this.show(`animated:${key}`, "Animated scenery", shape, location, start, end);
+                const collection = onFloor("Animated scenery", level);
+                this.show(`animated:${key}`, collection, shape, location, start, end, loc);
             }
         }
+        return locs;
     }
 
     /** Scenery that came, went or changed: doors, trees, floors of a fight. */
-    private addChangingScenery(): void {
-        const { area, cache, map, player } = this.context;
+    addChangingScenery(): void {
+        const { area, cache, map, player, drawnLocs } = this.context;
         const { baseX, baseY, sizeX, sizeY, firstTick, lastTick } = area;
         for (const loc of player.scenery.dynamicLocs(area.scene)) {
             const [tileX, tileY] = [loc.x - baseX, loc.y - baseY];
@@ -58,6 +65,9 @@ export class SceneryExporter {
             }
             const { times, values } = loc.shownId;
             values.forEach((id, i) => {
+                if (drawnLocs?.has([id, loc.type, loc.rotation, loc.x, loc.y, loc.plane].join())) {
+                    return;
+                }
                 const start = Math.max(firstTick, firstTickAt(times[i]));
                 const next = times[i + 1];
                 const end = Math.min(
@@ -106,19 +116,22 @@ export class SceneryExporter {
         location: [number, number, number],
         start: number,
         end: number,
+        loc?: number,
     ): void {
         const { rigs, still, movers } = this.context;
         const { name } = source;
         const timing = rigs.timing(seqId);
         if (!timing) {
-            const describe = () => ({ name, collection, model: source.build(), location });
+            const describe = () => ({ name, collection, model: source.build(), location, loc });
             still.show(key, start, end, describe);
             return;
         }
         const rig = rigs.use(source, seqId);
         if (rig !== undefined) {
             const [x, y, z] = location;
-            movers.get(key, name, collection).loop(start, end, { x, y, z, yaw }, rig, timing);
+            const mover = movers.get(key, name, collection);
+            mover.loc = loc;
+            mover.loop(start, end, { x, y, z, yaw }, rig, timing);
         }
     }
 }

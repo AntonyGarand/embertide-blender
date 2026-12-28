@@ -5,10 +5,12 @@ import type { SeqType } from "../../vendor/rs/config/seqtype/SeqType";
 import type { GameCache } from "../gameCache";
 import { isNamed } from "../models";
 import { type InternalNames, loadInternalNames } from "./names";
+import { slotOf } from "../stage/playerLook";
+import { readPlaces } from "./places";
 import { readSkeletons } from "./skeletons";
 
 /** Goes up whenever what is written changes; the add-on checks it. */
-export const CATALOG_VERSION = 1;
+export const CATALOG_VERSION = 2;
 
 /** Its name is empty if players never see one. The animations are those it has by itself. */
 type ModelEntry = [id: number, name: string, internalName: string, seqIds?: number[]];
@@ -28,7 +30,11 @@ export interface Catalog {
     sound: FileEntry[];
     music: FileEntry[];
     jingle: FileEntry[];
+    /** Their number is the tile they are at: a plane, x and y of 2, 14 and 14 bits. */
+    place: FileEntry[];
     animations: AnimationEntry[];
+    /** The items that players can wear or hold. */
+    wearable: number[];
 }
 
 /** Writes a list of everything there is to import. */
@@ -55,7 +61,11 @@ function createCatalog(cache: GameCache, names: InternalNames): Catalog {
             ([id, , internalName]) => [id, music.names.get(id) ?? "", internalName],
         ),
         jingle: listFiles(files.musicJingles.getArchiveIds(), names.jingle),
+        place: listPlaces(cache),
         animations: listAnimations(cache, names.animation),
+        wearable: loadAll(cache.objTypes)
+            .filter((type) => slotOf(type) !== -1)
+            .map(({ id }) => id),
     };
 }
 
@@ -122,6 +132,17 @@ function listEffects({ spotAnimTypes }: GameCache, names: string[]): ModelEntry[
         names[id] ?? "",
         distinct([sequenceId]),
     ]);
+}
+
+/** By name. A few are on several maps, at the same tile. */
+function listPlaces(cache: GameCache): FileEntry[] {
+    const places = new Map(
+        readPlaces(cache).map(({ name, map, plane, x, y }): [number, FileEntry] => {
+            const tile = (plane << 28) | (x << 14) | y;
+            return [tile, [tile, name, map]];
+        }),
+    );
+    return [...places.values()].sort(([, a], [, b]) => a.localeCompare(b));
 }
 
 function listAnimations({ files, seqTypes }: GameCache, names: string[]): AnimationEntry[] {
