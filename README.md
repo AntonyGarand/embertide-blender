@@ -49,11 +49,11 @@ doesn't find them.
 Drag a recording (`.e4d`) onto the 3D viewport, or choose _File > Import > Embertide
 Recording (.e4d)_. A recording of a few minutes takes around ten seconds.
 
-| Option       | What it does                                                      |
-| ------------ | ----------------------------------------------------------------- |
-| Area         | Imports one part of the recording. 0 imports all, each as a scene |
-| Game Shading | Looks as in the game, instead of being lit by Blender             |
-| Sun Strength | Strength of the sun lamp                                          |
+| Option       | What it does                                                                                                   |
+| ------------ | -------------------------------------------------------------------------------------------------------------- |
+| Area         | Imports all of the recording, or one part of it. A new part starts wherever the player went somewhere far away |
+| Game Shading | Looks as in the game, instead of being lit by Blender                                                          |
+| Sun Strength | Strength of the sun lamp                                                                                       |
 
 To switch looks later, change the _Game shading_ value in the `OSRS Look` node group.
 It counts for every material: 0 is lit by Blender, 1 as in the game.

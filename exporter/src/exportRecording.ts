@@ -42,8 +42,11 @@ export interface ExportOptions {
     area?: number;
 }
 
+export const openRecording = (path: string): Promise<Recording> =>
+    readRecording(new Blob([fs.readFileSync(path)]));
+
 export async function exportRecording(options: ExportOptions): Promise<SceneFile> {
-    const recording = await readRecording(new Blob([fs.readFileSync(options.recording)]));
+    const recording = await openRecording(options.recording);
     const cache = openGameCache(options.cache, recording.revision);
 
     const out = new BinaryWriter();

@@ -1,5 +1,6 @@
 """Runs the exporter, which reads the recording and the game's own files."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -40,12 +41,22 @@ def find_node(chosen: str) -> str:
 
 def run(recording: Path, cache: Path, output: Path, node: str = "", area: int = 0) -> None:
     """Writes output.json and output.bin."""
+    options = ["--cache", str(cache), "--output", str(output)]
+    if area:
+        options += ["--area", str(area)]
+    _call(node, recording, *options)
+
+
+def list_areas(recording: Path, node: str = "") -> list[dict]:
+    """When each area is, and who was fought there. Quick, as it skips the game's files."""
+    return json.loads(_call(node, recording, "--list"))
+
+
+def _call(node: str, recording: Path, *options: str) -> str:
+    """What the exporter prints."""
     if not SCRIPT.is_file():
         raise ExportError("The add-on is incomplete: exporter.mjs is missing. Run npm run build")
-    command = [find_node(node), str(SCRIPT), str(recording)]
-    command += ["--cache", str(cache), "--output", str(output)]
-    if area:
-        command += ["--area", str(area)]
+    command = [find_node(node), str(SCRIPT), str(recording), *options]
     # Keeps a console window from popping up on Windows.
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     try:
@@ -67,3 +78,4 @@ def run(recording: Path, cache: Path, output: Path, node: str = "", area: int = 
     if result.stderr:
         # Models it had to skip.
         print(result.stderr)
+    return result.stdout

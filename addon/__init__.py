@@ -1,13 +1,14 @@
 """Imports recordings made by the 3D Replay Recorder (Embertide) RuneLite plugin."""
 
 import tempfile
+from concurrent.futures import wait
 from pathlib import Path
 
 import bpy
-from bpy.props import BoolProperty, FloatProperty, IntProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import exporter
+from . import area_list, exporter
 from .build_scene import build_scenes
 from .scene_data import SceneData
 
@@ -49,6 +50,17 @@ class IMPORT_SCENE_OT_embertide(bpy.types.Operator, ImportHelper):
         description="Import only this part of the recording. 0 imports all, each as its own scene",
         default=0,
         min=0,
+        # Another recording has other areas.
+        options={"HIDDEN", "SKIP_SAVE"},
+    )
+    area_choice: EnumProperty(
+        name="Area",
+        description="Which part of the recording to import: "
+        "a new one starts wherever the player went somewhere far away",
+        items=lambda self, context: area_list.menu_items(self.filepath),
+        get=lambda self: self.area,
+        set=lambda self, number: setattr(self, "area", number),
+        options={"HIDDEN", "SKIP_SAVE"},
     )
     game_shading: BoolProperty(
         name="Game Shading",
@@ -60,12 +72,40 @@ class IMPORT_SCENE_OT_embertide(bpy.types.Operator, ImportHelper):
 
     def invoke(self, context, event):
         if self.properties.is_property_set("filepath"):
-            # Dropped on the viewport, so only the options are left to ask for.
+            # Dropped on the viewport, so only the options are left to ask for. A dialog
+            # isn't redrawn by itself, so it has to wait for the areas.
+            areas = area_list.request(self.filepath, get_preferences(context).node_path)
+            if areas:
+                wait([areas])
             return context.window_manager.invoke_props_dialog(self, title=Path(self.filepath).name)
         return super().invoke(context, event)
 
+    def check(self, context):
+        """Another file may have fewer areas."""
+        if self.area > len(area_list.known(self.filepath)):
+            self.area = 0
+        return True
+
+    def draw(self, context):
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        self._draw_areas(layout.column(), get_preferences(context).node_path)
+        layout.prop(self, "game_shading")
+        layout.prop(self, "sun_strength")
+
+    def _draw_areas(self, layout, node: str) -> None:
+        areas = area_list.request(self.filepath, node)
+        if areas and not areas.done():
+            layout.label(text="Reading the recording...", icon="SORTTIME")
+        elif areas and areas.exception():
+            layout.label(text=str(areas.exception()), icon="ERROR")
+        else:
+            layout.enabled = len(area_list.known(self.filepath)) > 1
+            layout.prop(self, "area_choice")
+
     def execute(self, context):
-        preferences = context.preferences.addons[__package__].preferences
+        preferences = get_preferences(context)
         window = context.window_manager
         window.progress_begin(0, 1)
         try:
@@ -113,6 +153,10 @@ class IO_FH_embertide(bpy.types.FileHandler):
         return context.area and context.area.type == "VIEW_3D"
 
 
+def get_preferences(context) -> EmbertidePreferences:
+    return context.preferences.addons[__package__].preferences
+
+
 def draw_menu_item(self, context):
     self.layout.operator(IMPORT_SCENE_OT_embertide.bl_idname, text="Embertide Recording (.e4d)")
 
@@ -130,3 +174,4 @@ def unregister():
     bpy.types.TOPBAR_MT_file_import.remove(draw_menu_item)
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)
+    area_list.forget()
