@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "osrs_blender_toolkit"
-version = "0.2.1"
+version = "0.2.2"
 name = "OSRS Blender Toolkit"
 tagline = "Old School RuneScape recordings, models and scenarios"
 maintainer = "Antony Garand"
