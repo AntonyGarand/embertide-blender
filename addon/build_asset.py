@@ -25,7 +25,7 @@ def import_asset(
 ) -> tuple[AssetData, list[bpy.types.Object]]:
     """Reads it from the game's files, and selects it. Raises an ExportError if it can't."""
     preferences = get_preferences(context)
-    with tempfile.TemporaryDirectory(prefix="embertide-") as directory:
+    with tempfile.TemporaryDirectory(prefix="osrs-blender-") as directory:
         output = Path(directory) / "asset"
         exporter.export_asset(
             kind,

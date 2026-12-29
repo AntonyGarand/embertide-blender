@@ -9,7 +9,7 @@ from bpy.props import StringProperty
 from . import exporter
 
 
-class EmbertidePreferences(bpy.types.AddonPreferences):
+class ToolkitPreferences(bpy.types.AddonPreferences):
     bl_idname = __package__
 
     cache_directory: StringProperty(
@@ -48,5 +48,5 @@ class EmbertidePreferences(bpy.types.AddonPreferences):
             return directory
 
 
-def get_preferences(context) -> EmbertidePreferences:
+def get_preferences(context) -> ToolkitPreferences:
     return context.preferences.addons[__package__].preferences

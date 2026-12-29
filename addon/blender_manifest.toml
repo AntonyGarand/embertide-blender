@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 
-id = "embertide_blender"
+id = "osrs_blender_toolkit"
 version = "0.2.1"
 name = "OSRS Blender Toolkit"
 tagline = "Old School RuneScape recordings, models and scenarios"

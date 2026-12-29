@@ -10,7 +10,7 @@ from . import exporter
 POLL_SECONDS = 0.1
 # Files on disk, by path and when they last changed.
 _lists: dict[tuple[str, float], Future] = {}
-_reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="embertide")
+_reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="osrs-blender")
 # Blender doesn't keep the texts of a menu alive itself.
 _menu: list[tuple[str, str, str, int]] = []
 

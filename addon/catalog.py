@@ -235,7 +235,7 @@ def _rank(entry: Entry, query: str) -> int:
 
 
 # Reads one list at a time, and keeps the last.
-_reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="embertide-catalog")
+_reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="osrs-blender-catalog")
 _request: tuple[tuple, Future] | None = None
 
 
@@ -284,7 +284,7 @@ def _read(cache: Path, changed: float | None, node: str, directory: Path) -> Cat
             return Catalog(json.loads(kept.read_text(encoding="utf-8")))
     except (OSError, ValueError, KeyError):
         pass
-    with tempfile.TemporaryDirectory(prefix="embertide-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="osrs-blender-") as temporary:
         output = Path(temporary) / "catalog.json"
         exporter.write_catalog(cache, output, node)
         text = output.read_text(encoding="utf-8")

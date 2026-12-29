@@ -53,7 +53,7 @@ class Known(NamedTuple):
     frame_rate: float
 
 
-_player = ThreadPoolExecutor(max_workers=1, thread_name_prefix="embertide-scenario")
+_player = ThreadPoolExecutor(max_workers=1, thread_name_prefix="osrs-blender-scenario")
 _play: Play | None = None
 # The scenes to play, and when.
 _due: dict[int, float] = {}
@@ -154,7 +154,7 @@ def _start(context, scene) -> Play:
     placed = scenario["map"]["placed"]
     _known[scene.session_uid] = Known(len(cast), placed, frame_rate_of(scene))
     scene.osrs_stage.is_outdated = False
-    directory = tempfile.TemporaryDirectory(prefix="embertide-", ignore_cleanup_errors=True)
+    directory = tempfile.TemporaryDirectory(prefix="osrs-blender-", ignore_cleanup_errors=True)
     result = _player.submit(
         exporter.export_scenario,
         scenario,

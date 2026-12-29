@@ -39,6 +39,6 @@ zip.addLocalFile("exporter/vendor/LICENSE", undefined, "LICENSE-rs-map-viewer");
 zip.addLocalFile("exporter/vendor/LICENSE-xrsps");
 zip.addLocalFile("exporter/data/README.md", undefined, "LICENSE-data.md");
 fs.mkdirSync("dist", { recursive: true });
-const target = `dist/embertide_blender-${version}.zip`;
+const target = `dist/osrs_blender_toolkit-${version}.zip`;
 zip.writeZip(target);
 console.log(`Built ${target}`);

@@ -48,6 +48,6 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
                   TAG: ${{ github.ref_name }}
               run: |
-                  file="dist/embertide_blender-${TAG#v}.zip"
+                  file="dist/osrs_blender_toolkit-${TAG#v}.zip"
                   test -f "$file" || { echo "The tag isn't the version in package.json"; exit 1; }
                   gh release create "$TAG" "$file" --title "$TAG" --generate-notes

@@ -23,7 +23,7 @@ VIEW_DISTANCE = 45
 def make_map(context, title: str, x: int, y: int, size: int, is_flat: bool) -> bpy.types.Scene:
     """With a tile in the middle; shows it at once. Raises an ExportError if it can't."""
     preferences = get_preferences(context)
-    with tempfile.TemporaryDirectory(prefix="embertide-") as directory:
+    with tempfile.TemporaryDirectory(prefix="osrs-blender-") as directory:
         output = Path(directory) / "place"
         exporter.export_place(
             title, x, y, size, is_flat, preferences.cache_path, output, preferences.node_path

@@ -40,7 +40,7 @@ You need:
 - [Node.js](https://nodejs.org) 20 or newer, which reads the recording and game files
 - RuneLite, started at least once, for the game files
 
-Download `embertide_blender-<version>.zip` from the
+Download `osrs_blender_toolkit-<version>.zip` from the
 [releases](https://github.com/AntonyGarand/osrs-blender-toolkit/releases), and drag it into
 Blender, or use _Edit > Preferences > Add-ons > Install from Disk_.
 

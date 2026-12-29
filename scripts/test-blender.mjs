@@ -25,7 +25,7 @@ if (positionals.length === 0) {
     process.exit(1);
 }
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), "embertide-test-"));
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), "osrs-blender-test-"));
 try {
     const script = path.join(directory, "groundTruth.mjs");
     await build({

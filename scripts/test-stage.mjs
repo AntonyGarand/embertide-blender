@@ -30,7 +30,7 @@ const chosen = positionals.length > 0 ? positionals : CHECKS;
 const results = await Promise.all(
     chosen.map(async (check) => {
         // Each has its own settings, as they would write over each other's.
-        const settings = fs.mkdtempSync(path.join(os.tmpdir(), "embertide-stage-"));
+        const settings = fs.mkdtempSync(path.join(os.tmpdir(), "osrs-blender-stage-"));
         try {
             const output = await run(
                 values.blender,

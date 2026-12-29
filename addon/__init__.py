@@ -13,7 +13,7 @@ from bpy_extras.io_utils import ImportHelper
 
 from . import animation_list, area_list, catalog_panel, exporter, recolor, stage
 from .build_scene import build_scenes
-from .preferences import EmbertidePreferences, get_preferences
+from .preferences import ToolkitPreferences, get_preferences
 from .scene_data import SceneData
 from .soundtrack import SoundOptions
 from .stage.recordings import make_stage
@@ -108,7 +108,7 @@ class IMPORT_SCENE_OT_embertide(bpy.types.Operator, ImportHelper):
         window = context.window_manager
         window.progress_begin(0, 1)
         try:
-            with tempfile.TemporaryDirectory(prefix="embertide-") as directory:
+            with tempfile.TemporaryDirectory(prefix="osrs-blender-") as directory:
                 output = Path(directory) / "scene"
                 exporter.export_recording(
                     recording=Path(self.filepath),
@@ -159,7 +159,7 @@ def draw_menu_item(self, context):
     self.layout.operator(IMPORT_SCENE_OT_embertide.bl_idname, text="Embertide Recording (.e4d)")
 
 
-CLASSES = (EmbertidePreferences, IMPORT_SCENE_OT_embertide, IO_FH_embertide)
+CLASSES = (ToolkitPreferences, IMPORT_SCENE_OT_embertide, IO_FH_embertide)
 
 
 def register():
