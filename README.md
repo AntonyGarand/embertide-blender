@@ -1,4 +1,4 @@
-# OSRS Blender
+# OSRS Blender Toolkit
 
 A Blender add-on to make scenes of Old School RuneScape. It takes the models, textures, maps,
 animations and sounds from the game's own files, which RuneLite already keeps on your
@@ -41,7 +41,7 @@ You need:
 - RuneLite, started at least once, for the game files
 
 Download `embertide_blender-<version>.zip` from the
-[releases](https://github.com/AntonyGarand/osrs-blender/releases), and drag it into
+[releases](https://github.com/AntonyGarand/osrs-blender-toolkit/releases), and drag it into
 Blender, or use _Edit > Preferences > Add-ons > Install from Disk_.
 
 To build it yourself, which leaves it in `dist/`:

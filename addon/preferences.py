@@ -43,7 +43,7 @@ class EmbertidePreferences(bpy.types.AddonPreferences):
             return Path(bpy.utils.extension_path_user(__package__, create=True))
         except ValueError:
             # It isn't installed as an extension.
-            directory = Path(tempfile.gettempdir()) / "osrs-blender"
+            directory = Path(tempfile.gettempdir()) / "osrs-blender-toolkit"
             directory.mkdir(exist_ok=True)
             return directory
 
